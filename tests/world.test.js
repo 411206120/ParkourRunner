@@ -1,0 +1,1198 @@
+﻿import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CEILING_Y, DIFFICULTY, FEVER, GRAZE, GROUND_Y, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SPEED, ZONE } from '../src/config.js';
+import { mulberry32 } from '../src/core/math.js';
+import { MODE, World } from '../src/game/world.js';
+import { PATTERNS } from '../src/game/spawner.js';
+import { zoneIndexAt, zoneLevelAt, zoneTransitionAt } from '../src/game/zones.js';
+
+const DT = 1 / 120;
+
+function quietWorld(seed = 1) {
+  const world = new World({ rng: mulberry32(seed) });
+  world.start();
+  // 關掉自動生成，方便手動放置測試物件
+  world.spawner.gap = 1e9;
+  world.spawner.powerCooldown = 1e9;
+  return world;
+}
+
+function run(world, seconds, controls = {}) {
+  const events = [];
+  const steps = Math.round(seconds / DT);
+  for (let i = 0; i < steps; i++) {
+    events.push(...world.update(DT, typeof controls === 'function' ? controls(i) : controls));
+  }
+  return events;
+}
+
+function spikeAt(x) {
+  const { w, h } = OBSTACLE.spike;
+  return { type: 'spike', x, y: GROUND_Y - h, w, h };
+}
+
+function droneAt(x) {
+  const { w, h, hover } = OBSTACLE.drone;
+  return { type: 'drone', x, y: GROUND_Y - hover - h, w, h };
+}
+
+function overheadAt(type, x) {
+  const { w, h, clearance } = OBSTACLE[type];
+  return { type, x, y: GROUND_Y - clearance - h, w, h };
+}
+
+function pitAt(x) {
+  const { w, depth } = OBSTACLE.pit;
+  return { type: 'pit', x, y: GROUND_Y, w, h: depth };
+}
+
+function ceilingSpikeAt(x) {
+  const { w, h } = OBSTACLE.ceilingSpike;
+  return { type: 'ceilingSpike', x, y: CEILING_Y, w, h };
+}
+
+function ceilingWallAt(x) {
+  const { w, h } = OBSTACLE.ceilingWall;
+  return { type: 'ceilingWall', x, y: CEILING_Y, w, h };
+}
+
+function ceilingPitAt(x) {
+  const { w } = OBSTACLE.ceilingPit;
+  return { type: 'ceilingPit', x, y: 0, w, h: CEILING_Y };
+}
+
+function beamAt(x, spec = OBSTACLE.beamTall) {
+  const { w, h, clearance } = spec;
+  return { type: 'beam', x, y: GROUND_Y - clearance - h, w, h };
+}
+
+function coinAtPlayer(world) {
+  const pb = world.player.hitbox;
+  const c = { x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 13, taken: false };
+  world.coins.push(c);
+  return c;
+}
+
+test('狀態機：menu 時不模擬；start 後開始前進；reset 回 menu', () => {
+  const world = new World({ rng: mulberry32(1) });
+  assert.equal(world.mode, MODE.MENU);
+  assert.deepEqual(world.update(1, {}), []);
+  assert.equal(world.distance, 0);
+
+  world.start();
+  assert.equal(world.mode, MODE.PLAYING);
+  run(world, 1);
+  assert.ok(Math.abs(world.distance - 504) < 10, `1 秒後距離應約 500–510，實際 ${world.distance}`);
+  assert.ok(world.score > 0);
+
+  world.reset();
+  assert.equal(world.mode, MODE.MENU);
+  assert.equal(world.distance, 0);
+  assert.equal(world.score, 0);
+});
+
+test('分數 = 距離（每 10px 1 公尺）+ 金幣數 × 10 + 連擊／粉碎加分', () => {
+  const world = quietWorld();
+  world.distance = 1234;
+  world.coinCount = 3;
+  world.bonusScore = 20;
+  assert.equal(world.meters, 123);
+  assert.equal(world.score, 123 + 30 + 20);
+  assert.deepEqual(world.summary(), {
+    score: 173,
+    meters: 123,
+    coins: 3,
+    time: 0,
+    shieldBreaks: 0,
+    bonusScore: 20,
+    maxCombo: 0,
+    smashed: 0,
+    fevers: 0,
+    grazes: 0,
+    revives: 0,
+  });
+});
+
+test('暫停時時間、距離、玩家都不動；恢復後繼續', () => {
+  const world = quietWorld();
+  run(world, 0.2);
+  const snapshot = { distance: world.distance, time: world.time };
+  world.pause();
+  assert.equal(world.mode, MODE.PAUSED);
+  run(world, 1, { jumpPressed: true, jumpHeld: true });
+  assert.equal(world.distance, snapshot.distance);
+  assert.equal(world.time, snapshot.time);
+  assert.equal(world.player.onGround, true, '暫停期間按鍵不應觸發跳躍');
+
+  world.resume();
+  run(world, 0.1);
+  assert.ok(world.distance > snapshot.distance);
+});
+
+test('速度曲線溫和且較早封頂；障礙難度 d 在更遠的距離才到 1', () => {
+  const world = quietWorld();
+  world.distance = SPEED.rampDistance - 100;
+  world.update(DT, {});
+  assert.ok(world.speed > SPEED.base && world.speed < SPEED.max);
+  assert.ok(world.difficulty < 0.6, '速度快封頂時，障礙難度還不到 0.6');
+
+  world.distance = SPEED.rampDistance - 1;
+  world.update(DT, {});
+  assert.equal(world.speed, SPEED.max, '速度在 1,800 公尺封頂');
+  assert.ok(world.difficulty < 0.6);
+
+  world.distance = DIFFICULTY.rampDistance - 1;
+  world.update(DT, {});
+  assert.equal(world.difficulty, 1, '障礙難度在 3,600 公尺才到 1');
+  assert.equal(world.speed, SPEED.max);
+
+  // 第四版刻意壓低速度、把難度放在障礙：最高速不超過 800 px/s，且封頂距離比難度封頂短
+  assert.ok(SPEED.max <= 800, `最高速 ${SPEED.max} 應保持溫和`);
+  assert.ok(SPEED.max / SPEED.base < 1.7, '全程加速幅度小於 70%');
+  assert.ok(DIFFICULTY.rampDistance > SPEED.rampDistance);
+});
+
+test('dt 會被限制在 1/30 秒內，非法 dt 不造成影響', () => {
+  const world = quietWorld();
+  world.update(10, {});
+  assert.ok(Math.abs(world.distance - SPEED.base / 30) < 1e-6, '過大 dt 應被截斷');
+  const before = world.distance;
+  world.update(-1, {});
+  world.update(NaN, {});
+  world.update(0, {});
+  assert.equal(world.distance, before);
+});
+
+test('撞到障礙物：發出 hit / gameover、模式轉為 gameover、遊戲凍結', () => {
+  const world = quietWorld();
+  world.obstacles.push(spikeAt(PLAYER.x));
+  const events = world.update(DT, {});
+  const types = events.map((e) => e.type);
+  assert.ok(types.includes('hit'));
+  assert.ok(types.includes('gameover'));
+  assert.equal(world.mode, MODE.GAMEOVER);
+  assert.equal(world.player.alive, false);
+  assert.equal(world.player.shield, false);
+
+  const frozen = { distance: world.distance, time: world.time };
+  assert.deepEqual(world.update(1, {}), []);
+  assert.equal(world.distance, frozen.distance);
+  assert.equal(world.time, frozen.time);
+});
+
+test('護盾：第一次撞擊只破盾並進入無敵，無敵結束後再撞才會死', () => {
+  const world = quietWorld();
+  world.player.shield = true;
+  world.obstacles.push(spikeAt(PLAYER.x));
+  const first = world.update(DT, {});
+  assert.ok(first.some((e) => e.type === 'shieldBreak'));
+  assert.equal(world.mode, MODE.PLAYING);
+  assert.equal(world.player.shield, false);
+  assert.equal(world.player.alive, true);
+  assert.ok(world.player.invincible > 0);
+  assert.equal(world.shieldBreaks, 1);
+
+  run(world, PLAYER.invincibleTime + 0.1);
+  assert.equal(world.player.invincible, 0);
+  assert.equal(world.mode, MODE.PLAYING);
+
+  world.obstacles.push(spikeAt(PLAYER.x));
+  const second = world.update(DT, {});
+  assert.ok(second.some((e) => e.type === 'gameover'));
+  assert.equal(world.mode, MODE.GAMEOVER);
+});
+
+test('金幣：碰到即收集、加分、事件帶座標與連擊數、物件被移除', () => {
+  const world = quietWorld();
+  coinAtPlayer(world);
+  const events = world.update(DT, {});
+  const coinEvent = events.find((e) => e.type === 'coin');
+  assert.ok(coinEvent, '應發出 coin 事件');
+  assert.equal(typeof coinEvent.x, 'number');
+  assert.equal(coinEvent.combo, 1);
+  assert.equal(world.coinCount, 1);
+  assert.equal(world.combo, 1);
+  assert.ok(world.comboTimer > 2.9);
+  assert.equal(world.coins.length, 0, '已收集金幣應被清除');
+  assert.equal(world.score, world.meters + 10);
+});
+
+test('護盾道具：碰到即獲得護盾、事件 shield、道具被移除', () => {
+  const world = quietWorld();
+  const pb = world.player.hitbox;
+  world.powerups.push({ type: 'shield', x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 18, taken: false });
+  const events = world.update(DT, {});
+  assert.ok(events.some((e) => e.type === 'shield'));
+  assert.equal(world.player.shield, true);
+  assert.equal(world.powerups.length, 0);
+});
+
+test('計時道具：磁鐵、無敵星、時光沙漏、彈簧鞋、雙倍金幣、衝刺暴走撿到後會啟動對應時間與事件', () => {
+  const durations = {
+    magnet: POWERUP.magnet.duration,
+    star: POWERUP.star.duration,
+    slow: POWERUP.slow.duration,
+    spring: POWERUP.spring.duration,
+    double: POWERUP.double.duration,
+    dash: POWERUP.dash.duration,
+  };
+  for (const [type, duration] of Object.entries(durations)) {
+    const world = quietWorld();
+    const pb = world.player.hitbox;
+    world.powerups.push({ type, x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 18, taken: false });
+    const events = world.update(DT, {});
+    assert.ok(events.some((e) => e.type === type), `應發出 ${type} 事件`);
+    assert.ok(Math.abs(world.player[type] - (duration - DT)) < 0.02, `${type} 計時器應約為 ${duration} 秒`);
+    assert.equal(world.powerups.length, 0);
+  }
+});
+
+test('雙倍金幣：生效時每枚金幣算 2 枚（金幣數、連擊與分數加倍），效果結束後恢復', () => {
+  const world = quietWorld();
+  world.player.double = POWERUP.double.duration;
+  const pb = world.player.hitbox;
+  let lastCoin = null;
+  for (let i = 0; i < 5; i++) {
+    world.coins.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 13, taken: false });
+    const events = world.update(DT, {});
+    lastCoin = events.find((e) => e.type === 'coin');
+    assert.equal(lastCoin.doubled, true, '雙倍金幣期間的 coin 事件應標記 doubled');
+  }
+  assert.equal(world.coinCount, 10, '5 枚金幣應算成 10 枚');
+  assert.equal(world.combo, 10, '連擊也以 2 倍累積');
+  assert.equal(lastCoin.combo, 10);
+  assert.equal(world.maxCombo, 10);
+  assert.ok(world.bonusScore >= SCORING.comboBonus, '連擊達 5 的倍數時仍會觸發獎勵');
+  assert.equal(world.score, world.meters + 10 * SCORING.coinValue + world.bonusScore, '分數以加倍後的硬幣數計算');
+
+  // 效果結束後恢復：每枚金幣只算 1 枚
+  world.player.double = 0;
+  world.coins.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 13, taken: false });
+  const events = world.update(DT, {});
+  const coin = events.find((e) => e.type === 'coin');
+  assert.equal(coin.doubled, undefined);
+  assert.equal(world.coinCount, 11);
+  assert.equal(world.combo, 11);
+});
+
+test('彈簧鞋：撿到後在遊戲中可於空中多跳一次（三段跳），落地後重置', () => {
+  const world = quietWorld();
+  world.player.spring = POWERUP.spring.duration;
+  const pb = world.player.hitbox;
+  world.powerups.push({ type: 'spring', x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 18, taken: false });
+  const events = world.update(DT, {});
+  assert.ok(Math.abs(world.player.spring - (POWERUP.spring.duration - DT)) < 0.02);
+  assert.ok(events.some((e) => e.type === 'spring'));
+  // 起跳 → 二段跳 → 三段跳：總高度應明顯高於一般的二段跳（約 378px）
+  world.update(DT, { jumpPressed: true, jumpHeld: true });
+  run(world, 0.3, { jumpHeld: true });
+  world.update(DT, { jumpPressed: true, jumpHeld: true });
+  run(world, 0.25, { jumpHeld: true });
+  let thirdPlayed = false;
+  const ev = world.update(DT, { jumpPressed: true, jumpHeld: true });
+  thirdPlayed = ev.some((e) => e.type === 'doubleJump');
+  assert.equal(thirdPlayed, true, '彈簧鞋生效時應能再跳一次');
+  assert.equal(world.player.jumpsUsed, 3);
+  let maxHeight = 0;
+  for (let i = 0; i < 360 && !world.player.onGround; i++) {
+    world.update(DT, { jumpHeld: true });
+    maxHeight = Math.max(maxHeight, world.player.heightAboveGround);
+  }
+  assert.ok(maxHeight > 470, `三段跳最高離地應明顯高於二段跳 378px（實際 ${maxHeight.toFixed(0)}px）`);
+  assert.equal(world.player.onGround, true);
+  assert.equal(world.player.jumpsUsed, 0);
+});
+
+test('衝刺暴走：無敵向前衝——實際速度 ×1.5、撞碎一般障礙加分、安全穿越坑洞與環境陷阱、自動吸金幣', () => {
+  // 1) 撞碎一般障礙（尖刺）：不死、+20、smashed +1、發出 smash
+  const w = quietWorld();
+  w.player.dash = POWERUP.dash.duration;
+  w.obstacles.push({ type: 'spike', x: PLAYER.x + 40, y: GROUND_Y - 46, w: 46, h: 46 });
+  let ev = w.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'smash'), '衝刺暴走撞到尖刺應發出 smash');
+  assert.equal(w.mode, MODE.PLAYING);
+  assert.equal(w.smashed, 1);
+  assert.equal(w.bonusScore, SCORING.smashBonus);
+  assert.equal(w.obstacles.length, 0, '被撞碎的尖刺應移除');
+
+  // 2) 實際速度 ×1.5（名目速度與障礙難度不變）
+  const fast = quietWorld();
+  fast.distance = 9000; // 名目速度約 640
+  run(fast, 1 / 60); // 先讓名目速度追上距離
+  const nominalBefore = fast.speed;
+  assert.ok(nominalBefore > 630 && nominalBefore < 650, `9000px 時名目速度應約 640（實際 ${nominalBefore.toFixed(2)}）`);
+  fast.player.dash = POWERUP.dash.duration;
+  fast.update(DT, {});
+  const expectSpeed = Math.min(SPEED.max, SPEED.base + (SPEED.max - SPEED.base) * (fast.distance / SPEED.rampDistance));
+  assert.ok(Math.abs(fast.speed - expectSpeed) < 1e-6, '名目速度只依距離成長、不受衝刺影響');
+  assert.ok(Math.abs(fast.effectiveSpeed - nominalBefore * POWERUP.dash.speedFactor) < 1e-6, '衝刺期間實際速度 ×1.5');
+  assert.ok(Math.abs(fast.difficulty - fast.distance / DIFFICULTY.rampDistance) < 1e-9, '障礙難度不受衝刺影響');
+
+  // 3) 坑洞與環境陷阱只保護、不粉碎（流沙坑、沙塵暴、低空輸送帶、冰瀑隧道、泥沼）
+  for (const id of ['pit', 'sandstorm', 'gantry', 'icefall', 'bog']) {
+    const t = quietWorld();
+    t.player.dash = POWERUP.dash.duration;
+    const built = PATTERNS[id].build(PLAYER.x - 20).obstacles;
+    t.obstacles.push(...built);
+    const ran = run(t, 0.15);
+    assert.equal(t.mode, MODE.PLAYING, `衝刺暴走期間 ${id} 不會致死`);
+    assert.ok(!ran.some((e) => e.type === 'smash'), `${id} 是地形，衝刺不會粉碎它`);
+    assert.equal(t.obstacles.filter((o) => o.type === built[0].type).length, built.length, `${id} 應仍在場上`);
+  }
+
+  // 4) 自動吸金幣（不需要磁鐵）：金幣在玩家右方 120px，2 幀內被吸過來並收集
+  const m = quietWorld();
+  m.player.dash = POWERUP.dash.duration;
+  const pb = m.player.hitbox;
+  m.coins.push({ x: pb.x + pb.w / 2 + 120, y: pb.y + pb.h / 2, r: 13, taken: false });
+  const got = run(m, 0.12).some((e) => e.type === 'coin');
+  assert.equal(got, true, '衝刺暴走半徑 170px 內的金幣應被吸向玩家並收集');
+
+  // 5) 效果結束後恢復正常速度、不再粉碎障礙
+  const done = quietWorld();
+  done.distance = 9000;
+  done.player.dash = 0.05;
+  run(done, 0.1);
+  assert.equal(done.player.dash, 0);
+  const nominalDone = done.speed;
+  done.update(DT, {});
+  assert.ok(Math.abs(done.effectiveSpeed - nominalDone) < 1e-6, '衝刺結束後實際速度回到名目速度（下一幀 effectiveSpeed 等於移動前的名目速度）');
+  const s = quietWorld();
+  s.obstacles.push({ type: 'spike', x: PLAYER.x + 40, y: GROUND_Y - 46, w: 46, h: 46 });
+  run(s, 0.3);
+  assert.equal(s.mode, MODE.GAMEOVER, '沒有衝刺時站著撞尖刺會死');
+});
+
+test('金幣狂熱 FEVER：連擊達 20 觸發 6 秒、期間每枚金幣再 ×2（可與雙倍金幣疊成 ×4）、結束後可再次觸發', () => {
+  const world = quietWorld();
+  const pb = world.player.hitbox;
+  const addCoin = () => {
+    world.coins.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 13, taken: false });
+    return world.update(DT, {});
+  };
+  // 收集 20 枚金幣（每枚 +1 金幣、+1 連擊）→ 第 20 枚觸發狂熱
+  let feverEvent = null;
+  for (let i = 0; i < 20; i++) {
+    const ev = addCoin();
+    const f = ev.find((e) => e.type === 'fever');
+    if (f) feverEvent = f;
+  }
+  assert.equal(world.combo, 20);
+  assert.equal(world.coinCount, 20);
+  assert.ok(feverEvent, '連擊達 20 應發出 fever 事件');
+  assert.equal(world.fevers, 1);
+  assert.ok(Math.abs(world.fever - FEVER.duration) < 0.05, '狂熱應持續 6 秒');
+
+  // 狂熱期間：每枚金幣算 2 枚（coin 事件 gain 2、帶 fever 標記）
+  world.comboTimer = SCORING.comboWindow;
+  let ev = addCoin();
+  const coin = ev.find((e) => e.type === 'coin');
+  assert.equal(coin.gain, FEVER.multiplier, '狂熱期間每枚金幣 ×2');
+  assert.equal(coin.fever, true);
+  assert.equal(world.coinCount, 22);
+  assert.equal(world.combo, 22);
+
+  // 狂熱 + 雙倍金幣：每枚金幣 ×4
+  world.player.double = POWERUP.double.duration;
+  world.comboTimer = SCORING.comboWindow;
+  ev = addCoin();
+  const coin4 = ev.find((e) => e.type === 'coin');
+  assert.equal(coin4.gain, FEVER.multiplier * POWERUP.double.multiplier, '狂熱與雙倍金幣疊加為 ×4');
+  assert.equal(coin4.doubled, true);
+  assert.equal(coin4.fever, true);
+  assert.equal(world.coinCount, 26);
+  assert.equal(world.score, world.meters + 26 * SCORING.coinValue + world.bonusScore, '分數以加倍後的硬幣數計算');
+  world.player.double = 0;
+
+  // 靜置超過狂熱與連擊時間 → 狂熱歸零、連擊歸零、下次門檻重置為 20
+  world.fever = 0.5;
+  world.comboTimer = 0.4;
+  run(world, 0.6);
+  assert.equal(world.fever, 0);
+  assert.equal(world.combo, 0);
+  assert.equal(world.nextFeverAt, FEVER.threshold);
+
+  // 再收 20 枚 → 再次觸發（fevers = 2）
+  for (let i = 0; i < 20; i++) {
+    const e = addCoin();
+    if (i === 19) assert.ok(e.some((x) => x.type === 'fever'), '連擊重新達 20 應再次觸發狂熱');
+  }
+  assert.equal(world.fevers, 2);
+  assert.equal(world.combo, 20);
+});
+
+test('極限閃避 GRAZE：障礙邊緣在 14px 內擦身而過且未碰撞 → +15 分、每個障礙只算一次；高飛或無敵時不算', () => {
+  // 1) 貼身掠過尖刺：玩家離地 52px（腳底 y = 548），尖刺碰撞箱頂端 557 → 實際未碰撞、但落在 14px 擦身範圍（548+14 ≥ 557）
+  const w = quietWorld();
+  const spike = { type: 'spike', x: PLAYER.x, y: GROUND_Y - 46, w: 46, h: 46 };
+  w.obstacles.push(spike);
+  const p = w.player;
+  p.lane = 'ground';
+  p.flat = false;
+  p.y = GROUND_Y - 52;
+  p.vy = 0;
+  p.onGround = false;
+  p.jumpsUsed = 2;
+  p.coyote = 0;
+  const ev = w.update(DT, {});
+  assert.equal(w.mode, MODE.PLAYING, '擦身而過不應撞到');
+  const g = ev.find((e) => e.type === 'graze');
+  assert.ok(g, '應發出 graze 事件');
+  assert.equal(g.bonus, GRAZE.bonus);
+  assert.equal(w.grazes, 1);
+  assert.equal(w.bonusScore, GRAZE.bonus);
+  assert.equal(spike.grazed, true);
+  // 再過幾幀（仍在下墜但還在擦身範圍內）→ 同一個障礙不會重複給分
+  run(w, 0.02);
+  p.y = GROUND_Y - 50;
+  p.vy = 0;
+  w.update(DT, {});
+  assert.equal(w.grazes, 1, '同一個障礙只獎勵一次');
+  assert.equal(w.bonusScore, GRAZE.bonus);
+  assert.equal(w.summary().grazes, 1);
+  assert.equal(w.summary().bonusScore, GRAZE.bonus);
+
+  // 2) 跳得很高（離地 150px）經過同一位置 → 不在 14px 內，不算擦身
+  const high = quietWorld();
+  high.obstacles.push({ type: 'spike', x: PLAYER.x, y: GROUND_Y - 46, w: 46, h: 46 });
+  Object.assign(high.player, { lane: 'ground', flat: false, y: GROUND_Y - 150, vy: 0, onGround: false, jumpsUsed: 2, coyote: 0 });
+  const evHigh = high.update(DT, {});
+  assert.ok(!evHigh.some((e) => e.type === 'graze'), '離地太遠不算擦身');
+  assert.equal(high.grazes, 0);
+
+  // 3) 無敵星／衝刺暴走／破盾無敵期間不算擦身
+  for (const field of ['star', 'dash', 'invincible']) {
+    const inv = quietWorld();
+    inv.obstacles.push({ type: 'spike', x: PLAYER.x, y: GROUND_Y - 46, w: 46, h: 46 });
+    Object.assign(inv.player, { lane: 'ground', flat: false, y: GROUND_Y - 52, vy: 0, onGround: false, jumpsUsed: 2, coyote: 0 });
+    inv.player[field] = 1;
+    const e = inv.update(DT, {});
+    assert.ok(!e.some((x) => x.type === 'graze'), `${field} 期間不計擦身`);
+    assert.equal(inv.grazes, 0);
+  }
+
+  // 4) 流沙坑、天花板缺口、泥沼不算擦身（不是 AABB 障礙）
+  const pit = quietWorld();
+  pit.obstacles.push({ type: 'pit', x: PLAYER.x - 30, y: GROUND_Y, w: 168, h: 110 });
+  Object.assign(pit.player, { lane: 'ground', flat: false, y: GROUND_Y - 60, vy: 0, onGround: false, jumpsUsed: 2, coyote: 0 });
+  const evPit = pit.update(DT, {});
+  assert.ok(!evPit.some((e) => e.type === 'graze'), '坑洞類不計擦身');
+});
+
+test('畫面外物件會被清除', () => {
+  const world = quietWorld();
+  world.obstacles.push(spikeAt(-500));
+  world.coins.push({ x: -400, y: 500, r: 13, taken: false });
+  world.coins.push({ x: 800, y: 500, r: 13, taken: false });
+  world.powerups.push({ type: 'shield', x: -400, y: 500, r: 18, taken: false });
+  world.update(DT, {});
+  assert.equal(world.obstacles.length, 0);
+  assert.equal(world.coins.length, 1);
+  assert.equal(world.powerups.length, 0);
+});
+
+test('實戰模擬：站立不動作會撞上無人機；起跑就按 ↓ 壓扁可安全通過', () => {
+  const standing = quietWorld();
+  standing.obstacles.push(droneAt(PLAYER.x + 100));
+  run(standing, 0.6);
+  assert.equal(standing.mode, MODE.GAMEOVER, '站立應撞到無人機');
+
+  const lying = quietWorld();
+  lying.obstacles.push(droneAt(PLAYER.x + 100));
+  lying.update(DT, { downPressed: true });
+  run(lying, 0.49);
+  assert.equal(lying.mode, MODE.PLAYING, '壓扁應可通過無人機');
+  assert.equal(lying.player.alive, true);
+  assert.equal(lying.player.flat, true);
+});
+
+test('實戰模擬：抓準時機長按跳躍可飛越尖刺', () => {
+  const world = quietWorld();
+  world.obstacles.push(spikeAt(PLAYER.x + 120));
+  world.update(DT, { jumpPressed: true, jumpHeld: true });
+  run(world, 1.2, { jumpHeld: true });
+  assert.equal(world.mode, MODE.PLAYING);
+  assert.equal(world.player.onGround, true);
+  assert.equal(world.obstacles.length, 0, '尖刺已通過並被清除');
+});
+
+test('流沙坑：站在地面上會掉落（GAMEOVER）；長按跳躍可安全跳過', () => {
+  const dead = quietWorld();
+  dead.obstacles.push(pitAt(PLAYER.x + 100));
+  run(dead, 1.0);
+  assert.equal(dead.mode, MODE.GAMEOVER, '不跳會掉進流沙坑');
+
+  const jumper = quietWorld();
+  jumper.obstacles.push(pitAt(PLAYER.x + 200));
+  jumper.update(DT, { jumpPressed: true, jumpHeld: true });
+  run(jumper, 1.05, { jumpHeld: true });
+  assert.equal(jumper.mode, MODE.PLAYING, '跳躍應可越過流沙坑');
+  assert.equal(jumper.player.onGround, true, '落地後應回到地面');
+});
+
+test('垂掛荊棘與雷射閘：站著會撞到、起跑就按 ↓ 壓扁可安全通過；↑ 上天花板可躲過', () => {
+  for (const type of ['vines', 'laserGate']) {
+    const standing = quietWorld();
+    standing.obstacles.push(overheadAt(type, PLAYER.x + 100));
+    run(standing, 0.6);
+    assert.equal(standing.mode, MODE.GAMEOVER, `${type}：站立應撞到`);
+
+    const lying = quietWorld();
+    lying.obstacles.push(overheadAt(type, PLAYER.x + 100));
+    lying.update(DT, { downPressed: true });
+    run(lying, 0.49);
+    assert.equal(lying.mode, MODE.PLAYING, `${type}：壓扁應可通過`);
+    assert.equal(lying.player.alive, true);
+
+    const onCeiling = quietWorld();
+    onCeiling.obstacles.push(overheadAt(type, PLAYER.x + 100));
+    onCeiling.update(DT, { upPressed: true });
+    run(onCeiling, 0.6);
+    assert.equal(onCeiling.mode, MODE.PLAYING, `${type}：倒立在天花板可安全躲過`);
+    assert.equal(onCeiling.player.lane, 'ceiling');
+  }
+});
+
+test('↑ 上天花板：倒立時安全通過地面尖刺與流沙坑；倒立時撞到天花板尖刺會死，↓ 回地面就安全', () => {
+  for (const [label, obs] of [
+    ['地面尖刺', spikeAt(PLAYER.x + 120)],
+    ['流沙坑', pitAt(PLAYER.x + 120)],
+  ]) {
+    const world = quietWorld();
+    world.obstacles.push(obs);
+    world.update(DT, { upPressed: true });
+    run(world, 1.5);
+    assert.equal(world.mode, MODE.PLAYING, `倒立時應安全通過${label}`);
+    assert.equal(world.player.lane, 'ceiling');
+    assert.equal(world.obstacles.length, 0);
+  }
+
+  const onCeiling = quietWorld();
+  onCeiling.obstacles.push(ceilingSpikeAt(PLAYER.x + 120));
+  onCeiling.update(DT, { upPressed: true });
+  run(onCeiling, 0.8);
+  assert.equal(onCeiling.mode, MODE.GAMEOVER, '倒立不跳會撞到天花板尖刺');
+
+  const drop = quietWorld();
+  drop.obstacles.push(ceilingSpikeAt(PLAYER.x + 100));
+  drop.update(DT, { downPressed: true });
+  run(drop, 0.6);
+  assert.equal(drop.mode, MODE.PLAYING, '↓ 回地面壓扁可安全通過天花板尖刺');
+  assert.equal(drop.player.lane, 'ground');
+  assert.equal(drop.player.flat, true);
+
+  const groundStand = quietWorld();
+  groundStand.obstacles.push(ceilingSpikeAt(PLAYER.x + 100));
+  run(groundStand, 0.6);
+  assert.equal(groundStand.mode, MODE.PLAYING, '站在地面不受天花板尖刺影響');
+});
+
+test('天花板缺口：倒立不跳會掉落；倒立跳躍可越過並吸回天花板；地面站立安全', () => {
+  const fall = quietWorld();
+  fall.obstacles.push(ceilingPitAt(PLAYER.x + 120));
+  fall.update(DT, { upPressed: true });
+  run(fall, 0.8);
+  assert.equal(fall.mode, MODE.GAMEOVER, '倒立不跳會掉進天花板缺口');
+
+  const jumper = quietWorld();
+  jumper.obstacles.push(ceilingPitAt(PLAYER.x + 160));
+  jumper.update(DT, { upPressed: true });
+  run(jumper, 0.12);
+  jumper.update(DT, { jumpPressed: true, jumpHeld: true });
+  run(jumper, 1.2, { jumpHeld: true });
+  assert.equal(jumper.mode, MODE.PLAYING, '倒立跳躍應可越過天花板缺口');
+  assert.equal(jumper.player.lane, 'ceiling');
+  assert.equal(jumper.player.onGround, true);
+  assert.equal(jumper.player.y, CEILING_Y);
+
+  const ground = quietWorld();
+  ground.obstacles.push(ceilingPitAt(PLAYER.x + 100));
+  run(ground, 0.6);
+  assert.equal(ground.mode, MODE.PLAYING, '地面站立不受天花板缺口影響');
+});
+
+test('天花板垂壁：倒立單跳會撞上、↓ 回地面安全；地面站立不受影響', () => {
+  const single = quietWorld();
+  single.obstacles.push(ceilingWallAt(PLAYER.x + 220));
+  single.update(DT, { upPressed: true });
+  run(single, 0.3);
+  single.update(DT, { jumpPressed: true, jumpHeld: true });
+  run(single, 1.0, { jumpHeld: true });
+  assert.equal(single.mode, MODE.GAMEOVER, '倒立單跳不應越過天花板垂壁');
+
+  const drop = quietWorld();
+  drop.obstacles.push(ceilingWallAt(PLAYER.x + 100));
+  drop.update(DT, { downPressed: true });
+  run(drop, 0.6);
+  assert.equal(drop.mode, MODE.PLAYING, '↓ 回地面可安全通過天花板垂壁');
+  assert.equal(drop.player.lane, 'ground');
+
+  const ground = quietWorld();
+  ground.obstacles.push(ceilingWallAt(PLAYER.x + 100));
+  run(ground, 0.6);
+  assert.equal(ground.mode, MODE.PLAYING, '地面站立不受天花板垂壁影響');
+});
+
+test('夾層：站立撞低樑、倒立撞天花板尖刺、↓ 壓扁可安全通過', () => {
+  const standing = quietWorld();
+  standing.obstacles.push(beamAt(PLAYER.x + 100));
+  run(standing, 0.6);
+  assert.equal(standing.mode, MODE.GAMEOVER, '站立會撞到高樑');
+
+  const onCeiling = quietWorld();
+  onCeiling.obstacles.push(beamAt(PLAYER.x + 100), ceilingSpikeAt(PLAYER.x + 100));
+  onCeiling.update(DT, { upPressed: true });
+  run(onCeiling, 0.6);
+  assert.equal(onCeiling.mode, MODE.GAMEOVER, '倒立會撞到天花板尖刺');
+
+  const lying = quietWorld();
+  lying.obstacles.push(beamAt(PLAYER.x + 100), ceilingSpikeAt(PLAYER.x + 100));
+  lying.update(DT, { downPressed: true });
+  run(lying, 0.6);
+  assert.equal(lying.mode, MODE.PLAYING, '↓ 壓扁可穿過夾層');
+  assert.equal(lying.player.flat, true);
+});
+
+test('無敵星：可撞碎天花板尖刺；天花板缺口不會被粉碎但也不會受傷', () => {
+  const world = quietWorld();
+  world.player.star = POWERUP.star.duration;
+  world.obstacles.push(ceilingSpikeAt(PLAYER.x + 20));
+  const events = world.update(DT, { upPressed: true }); // 同一幀翻上天花板並撞到尖刺
+  assert.ok(events.some((e) => e.type === 'smash'), '倒立撞到天花板尖刺應發出 smash 事件');
+  assert.equal(world.mode, MODE.PLAYING);
+  assert.equal(world.obstacles.length, 0);
+  assert.equal(world.smashed, 1);
+
+  const hole = quietWorld();
+  hole.player.star = 3;
+  hole.obstacles.push(ceilingPitAt(PLAYER.x));
+  hole.update(DT, { upPressed: true }); // 翻上天花板時正壓在缺口上
+  const holeEvents = hole.update(DT, {});
+  assert.ok(!holeEvents.some((e) => e.type === 'smash'));
+  assert.equal(hole.mode, MODE.PLAYING, '無敵星期間天花板缺口不會造成傷害');
+  assert.equal(hole.obstacles.length, 1, '天花板缺口不能被粉碎');
+});
+
+test('磁鐵：把半徑內的金幣吸向玩家並自動收集；沒有磁鐵時吃不到', () => {
+  const world = quietWorld();
+  world.player.magnet = POWERUP.magnet.duration;
+  // 金幣在玩家右上方 246px（在 300px 半徑內），沒有磁鐵時只會水平飛過、不會被碰到
+  world.coins.push({ x: PLAYER.x + 240, y: 450, r: 13, taken: false });
+  const events = run(world, 0.5);
+  assert.ok(events.some((e) => e.type === 'coin'), '磁鐵應把金幣吸過來');
+  assert.equal(world.coinCount, 1);
+  assert.equal(world.coins.length, 0);
+
+  const plain = quietWorld();
+  plain.coins.push({ x: PLAYER.x + 240, y: 450, r: 13, taken: false });
+  run(plain, 0.5);
+  assert.equal(plain.coinCount, 0, '沒有磁鐵時，上方金幣不會被收集');
+});
+
+test('磁鐵只吸引半徑 300px 內的金幣：太遠的金幣不會被吸走', () => {
+  const world = quietWorld();
+  world.player.magnet = POWERUP.magnet.duration;
+  const far = { x: PLAYER.x + 720, y: 450, r: 13, taken: false };
+  const x0 = far.x;
+  world.coins.push(far);
+  world.update(DT, {});
+  // 只受到一般的向左捲動，不會朝玩家方向移動
+  assert.ok(Math.abs(far.x - (x0 - SPEED.base * DT)) < 1e-6, '太遠的金幣只會水平捲動');
+  assert.equal(far.y, 450, '太遠的金幣 y 不變');
+});
+
+test('無敵星：撞到尖刺會把障礙物撞碎並加分、不會死；對流沙坑只保護不粉碎', () => {
+  const world = quietWorld();
+  world.player.star = POWERUP.star.duration;
+  world.obstacles.push(spikeAt(PLAYER.x + 20));
+  const events = world.update(DT, {});
+  const smash = events.find((e) => e.type === 'smash');
+  assert.ok(smash, '應發出 smash 事件');
+  assert.equal(world.mode, MODE.PLAYING);
+  assert.equal(world.obstacles.length, 0, '被撞碎的尖刺應被移除');
+  assert.equal(world.smashed, 1);
+  assert.equal(world.bonusScore, SCORING.smashBonus);
+  assert.equal(world.coinCount, 0, '粉碎障礙物的加分不是金幣');
+
+  const pit = quietWorld();
+  pit.player.star = 3;
+  pit.obstacles.push(pitAt(PLAYER.x));
+  const pitEvents = pit.update(DT, {});
+  assert.ok(!pitEvents.some((e) => e.type === 'smash'));
+  assert.equal(pit.mode, MODE.PLAYING, '無敵星期間流沙坑不會造成傷害');
+  assert.equal(pit.obstacles.length, 1, '流沙坑不能被粉碎');
+});
+
+test('時光沙漏：實際捲動速度乘以 0.78，名目速度不變；效果結束後恢復', () => {
+  const world = quietWorld();
+  world.player.slow = POWERUP.slow.duration;
+  world.update(DT, {});
+  assert.ok(Math.abs(world.distance - SPEED.base * POWERUP.slow.factor * DT) < 1e-6);
+  assert.ok(Math.abs(world.effectiveSpeed - SPEED.base * POWERUP.slow.factor) < 1e-6, 'effectiveSpeed 應為名目速度 × 0.78');
+  assert.ok(world.speed > SPEED.base, '名目速度仍依距離正常成長');
+
+  run(world, POWERUP.slow.duration + 0.05);
+  assert.equal(world.player.slow, 0);
+  const before = world.speed;
+  world.update(DT, {});
+  assert.equal(world.effectiveSpeed, before, '沙漏結束後 effectiveSpeed 應等於當下的名目速度');
+  assert.ok(world.speed >= before);
+});
+
+test('連擊：連續收集金幣每 5 枚觸發獎勵，最高 3 階；超過 3 秒沒吃到金幣會歸零', () => {
+  const world = quietWorld();
+  const events = [];
+  for (let i = 0; i < 5; i++) {
+    coinAtPlayer(world);
+    events.push(...world.update(DT, {}));
+  }
+  assert.equal(world.combo, 5);
+  assert.equal(world.maxCombo, 5);
+  const comboEvents = events.filter((e) => e.type === 'combo');
+  assert.equal(comboEvents.length, 1, '第 5 枚金幣觸發一次連擊獎勵');
+  assert.equal(comboEvents[0].combo, 5);
+  assert.equal(world.bonusScore, SCORING.comboBonus);
+  assert.equal(world.score, world.meters + 50 + SCORING.comboBonus);
+
+  // 第 10 枚：第二階（+20）
+  for (let i = 0; i < 4; i++) {
+    coinAtPlayer(world);
+    world.update(DT, {});
+  }
+  coinAtPlayer(world);
+  const tenth = world.update(DT, {});
+  assert.ok(tenth.some((e) => e.type === 'combo' && e.combo === 10));
+  assert.equal(world.bonusScore, SCORING.comboBonus + SCORING.comboBonus * 2);
+  assert.equal(world.maxCombo, 10);
+
+  // 第 15 枚以上維持第三階（+30）
+  world.combo = 14;
+  world.comboTimer = 2;
+  coinAtPlayer(world);
+  const fifteenth = world.update(DT, {});
+  assert.ok(fifteenth.some((e) => e.type === 'combo' && e.combo === 15));
+  assert.equal(world.bonusScore, 10 + 20 + 30);
+  world.combo = 19;
+  world.comboTimer = 2;
+  coinAtPlayer(world);
+  world.update(DT, {});
+  assert.equal(world.combo, 20);
+  assert.equal(world.bonusScore, 10 + 20 + 30 + 30, '連擊獎勵最高第三階（+30）');
+
+  // 超過 3 秒沒吃到金幣 → 連擊歸零
+  run(world, SCORING.comboWindow + 0.05);
+  assert.equal(world.combo, 0);
+  assert.equal(world.comboTimer, 0);
+  assert.equal(world.maxCombo, 20, '最高連擊數保留');
+});
+
+test('背景區域：每 6000px 進入下一區並發出 zone 事件，四個區域循環', () => {
+  assert.equal(zoneLevelAt(0), 0);
+  assert.equal(zoneLevelAt(ZONE.length - 1), 0);
+  assert.equal(zoneLevelAt(ZONE.length), 1);
+  assert.equal(zoneIndexAt(ZONE.length), 1);
+  assert.equal(zoneIndexAt(ZONE.length * 4), 0);
+  assert.equal(zoneIndexAt(ZONE.length * 5), 1);
+  assert.equal(zoneTransitionAt(0), 0);
+  assert.equal(zoneTransitionAt(ZONE.length), 1, '剛進入新區域時淡入進度為 1');
+  assert.equal(zoneTransitionAt(ZONE.length + ZONE.transition), 0, '超過 transition 後完成轉換');
+  assert.ok(zoneTransitionAt(ZONE.length + ZONE.transition / 2) > 0.45 && zoneTransitionAt(ZONE.length + ZONE.transition / 2) < 0.55);
+
+  const world = quietWorld();
+  assert.equal(world.zoneIndex, 0);
+  world.distance = ZONE.length - 1;
+  let events = world.update(DT, {});
+  assert.ok(events.some((e) => e.type === 'zone' && e.index === 1), '跨過 6000px 應發出 zone 事件');
+  assert.equal(world.zoneIndex, 1);
+  assert.equal(world.zoneLevel, 1);
+
+  // 沒跨區時不再重複發出 zone 事件
+  events = world.update(DT, {});
+  assert.ok(!events.some((e) => e.type === 'zone'));
+
+  // 第四區之後循環回第一區，但區域層級持續增加（圖樣全解鎖）
+  world.distance = ZONE.length * 4 - 1;
+  events = world.update(DT, {});
+  assert.ok(events.some((e) => e.type === 'zone' && e.index === 0));
+  assert.equal(world.zoneIndex, 0);
+  assert.equal(world.zoneLevel, 4);
+});
+
+test('自動生成：遊玩數秒會出現障礙物與金幣；不操作也只會死一次', () => {
+  const world = new World({ rng: mulberry32(2026) });
+  world.start();
+  const events = run(world, 4, {});
+  assert.ok(world.obstacles.length + world.coins.length > 0 || world.mode === MODE.GAMEOVER);
+  assert.ok(events.every((e) => typeof e.type === 'string'));
+  if (world.mode === MODE.GAMEOVER) {
+    assert.ok(events.filter((e) => e.type === 'gameover').length === 1, 'gameover 事件只發一次');
+  }
+});
+
+test('自動生成：Spawner 會收到目前背景區域（zone）與累計解鎖層級（zoneLevel）', () => {
+  const world = new World({ rng: mulberry32(7) });
+  world.start();
+  let seen = [];
+  const orig = world.spawner.update.bind(world.spawner);
+  world.spawner.update = (dt, speed, difficulty, options) => {
+    seen.push({ zone: options.zone, zoneLevel: options.zoneLevel });
+    return orig(dt, speed, difficulty, options);
+  };
+  world.distance = ZONE.length + 10; // 第 2 區（暮色沙丘）
+  world.update(DT, {});
+  assert.ok(seen.length >= 1 && seen.every((o) => o.zone === 1 && o.zoneLevel === 1), '第 2 區時 zone 與 zoneLevel 都應為 1');
+
+  seen = [];
+  world.distance = ZONE.length * 4 + 10; // 循環回月夜港灣，但層級已累積到 4
+  world.update(DT, {});
+  assert.ok(seen.length >= 1 && seen.every((o) => o.zone === 0 && o.zoneLevel === 4), '第二輪的月夜港灣：zone 為 0、zoneLevel 為 4');
+});
+
+test('擺盪吊鉤：位置隨時間左右擺盪；站地面安全、倒立不跳會撞到、↓ 回地面安全', () => {
+  // 擺盪：錨點固定、偏移在 ±amp 內且真的在動
+  const w = quietWorld();
+  const [hook] = PATTERNS.swingHook.build(1120).obstacles;
+  w.obstacles.push(hook);
+  const offsets = [];
+  for (let i = 0; i < 120 * 3; i++) {
+    w.update(DT, {});
+    if (i % 15 === 0) offsets.push(hook.x + hook.w / 2 - hook.anchorCx);
+  }
+  assert.ok(Math.max(...offsets) - Math.min(...offsets) > hook.amp, '吊鉤應左右擺盪');
+  for (const off of offsets) {
+    assert.ok(Math.abs(off) <= hook.amp + 1e-6, '偏移不超過振幅');
+  }
+
+  // 站地面直走：安全
+  const ground = quietWorld();
+  ground.obstacles.push(...PATTERNS.swingHook.build(PLAYER.x + 160).obstacles);
+  run(ground, 1.2);
+  assert.equal(ground.mode, MODE.PLAYING, '站在地面不受擺盪吊鉤影響');
+
+  // 倒立不跳：會撞到（掃描不同起始位置）
+  for (const lead of [120, 180, 240]) {
+    const onCeil = quietWorld();
+    onCeil.obstacles.push(...PATTERNS.swingHook.build(PLAYER.x + lead).obstacles);
+    onCeil.update(DT, { upPressed: true });
+    run(onCeil, 1.2);
+    assert.equal(onCeil.mode, MODE.GAMEOVER, `倒立不跳會撞到吊鉤（lead=${lead}）`);
+  }
+
+  // 倒立時按 ↓ 回地面：安全
+  const drop = quietWorld();
+  drop.obstacles.push(...PATTERNS.swingHook.build(PLAYER.x + 160).obstacles);
+  drop.update(DT, { downPressed: true });
+  run(drop, 1.2);
+  assert.equal(drop.mode, MODE.PLAYING, '↓ 回地面可安全通過吊鉤');
+});
+
+test('沙暴噴柱：休眠時可通過、噴發時站著會死、倒立安全', () => {
+  // time = 0.65 時相位約 0.66 → 進入噴發（0.6–1.5 秒）
+  const active = quietWorld();
+  active.time = 0.65;
+  active.obstacles.push(...PATTERNS.geyser.build(PLAYER.x + 150).obstacles);
+  const geyser = active.obstacles[0];
+  run(active, 1.0);
+  assert.equal(active.mode, MODE.GAMEOVER, '噴發時站在地面會撞到');
+  assert.equal(geyser.phaseGroup, 'geyser');
+
+  // time = 2.2（相位約 2.21 → 休眠中）且噴柱馬上就被超越 → 安全通過
+  const calm = quietWorld();
+  calm.time = 2.2;
+  calm.obstacles.push(...PATTERNS.geyser.build(PLAYER.x + 100).obstacles);
+  const g2 = calm.obstacles[0];
+  calm.update(DT, {});
+  assert.equal(g2.active, false, '休眠階段還沒有碰撞');
+  assert.equal(g2.warning, false);
+  run(calm, 0.6);
+  assert.equal(calm.mode, MODE.PLAYING, '休眠階段可直接走過去');
+
+  // 倒立：噴發期間也安全
+  const ceiling = quietWorld();
+  ceiling.time = 0.65;
+  ceiling.obstacles.push(...PATTERNS.geyser.build(PLAYER.x + 180).obstacles);
+  ceiling.update(DT, { upPressed: true });
+  run(ceiling, 1.2);
+  assert.equal(ceiling.mode, MODE.PLAYING, '倒立在天花板不受沙暴噴柱影響');
+});
+
+test('冰柱：玩家接近時掉落、落地後停留再碎裂；站地面會撞到、跳過與天花板都安全', () => {
+  // 跳過（lead 250、500 px/s 下第一幀長按）→ 安全，且狀態經過 fall → landed
+  const jumper = quietWorld();
+  jumper.obstacles.push(...PATTERNS.icicle.build(PLAYER.x + 250).obstacles);
+  const ice = jumper.obstacles[0];
+  assert.equal(ice.state, 'hang');
+  jumper.update(DT, { jumpPressed: true, jumpHeld: true });
+  const states = new Set();
+  for (let i = 0; i < 200 && jumper.mode === MODE.PLAYING; i++) {
+    jumper.update(DT, { jumpHeld: true });
+    states.add(ice.state);
+  }
+  assert.equal(jumper.mode, MODE.PLAYING, '跳過落地的冰柱應安全');
+  assert.ok(states.has('fall') && states.has('landed'), '冰柱應經歷掉落與落地狀態');
+  assert.equal(ice.y, ice.landY, '落地後插在地面高度');
+  // 停留時間結束後碎裂清除
+  run(jumper, 1.6);
+  assert.ok(jumper.obstacles.every((o) => o.type !== 'icicle'), '停留時間結束後冰柱應碎裂清除');
+
+  // 站地面不跳：被落地的冰柱擋住
+  const stand = quietWorld();
+  stand.obstacles.push(...PATTERNS.icicle.build(PLAYER.x + 500).obstacles);
+  run(stand, 1.6);
+  assert.equal(stand.mode, MODE.GAMEOVER, '站在地面不跳會被落地的冰柱擋住');
+
+  // 倒立：冰柱在玩家接近時掉落，天花板車道反而空出來
+  const ceil = quietWorld();
+  ceil.obstacles.push(...PATTERNS.icicle.build(PLAYER.x + 500).obstacles);
+  ceil.update(DT, { upPressed: true });
+  run(ceil, 1.6);
+  assert.equal(ceil.mode, MODE.PLAYING, '倒立在天花板時冰柱會先掉落，可安全通過');
+
+  // 雙冰柱：同一組一起掉落
+  const pair = quietWorld();
+  pair.obstacles.push(...PATTERNS.iciclePair.build(PLAYER.x + 500).obstacles);
+  const [a, b] = pair.obstacles;
+  run(pair, 0.6);
+  assert.notEqual(a.state, 'hang');
+  assert.equal(a.state, b.state, '雙冰柱同步掉落');
+});
+
+test('滾木與倒木荊棘：站著或壓扁都會撞到、跳過或上天花板可通過', () => {
+  const logStand = quietWorld();
+  logStand.obstacles.push(...PATTERNS.log.build(PLAYER.x + 150).obstacles);
+  run(logStand, 0.8);
+  assert.equal(logStand.mode, MODE.GAMEOVER, '站著會撞到滾木');
+
+  const logJump = quietWorld();
+  logJump.obstacles.push(...PATTERNS.log.build(PLAYER.x + 150).obstacles);
+  logJump.update(DT, { jumpPressed: true, jumpHeld: true });
+  run(logJump, 1.6, { jumpHeld: true });
+  assert.equal(logJump.mode, MODE.PLAYING, '長按跳躍可越過滾木');
+  assert.equal(logJump.obstacles.length, 0);
+
+  const logFlat = quietWorld();
+  logFlat.obstacles.push(...PATTERNS.log.build(PLAYER.x + 150).obstacles);
+  logFlat.update(DT, { downPressed: true });
+  run(logFlat, 0.8);
+  assert.equal(logFlat.mode, MODE.GAMEOVER, '壓扁也過不了滾木');
+
+  const lv = quietWorld();
+  lv.obstacles.push(...PATTERNS.logVines.build(PLAYER.x + 170).obstacles);
+  lv.update(DT, { jumpPressed: true, jumpHeld: true });
+  run(lv, 1.1, { jumpHeld: true });
+  assert.equal(lv.mode, MODE.PLAYING, '抓準時機的完整跳躍可同時越過滾木與上方荊棘');
+
+  const lvCeil = quietWorld();
+  lvCeil.obstacles.push(...PATTERNS.logVines.build(PLAYER.x + 160).obstacles);
+  lvCeil.update(DT, { upPressed: true });
+  run(lvCeil, 1.0);
+  assert.equal(lvCeil.mode, MODE.PLAYING, '↑ 上天花板可安全越過倒木荊棘');
+});
+
+test('地圖環境陷阱：低空輸送帶與冰瀑只能壓扁或走天花板；沙塵暴只能倒立；泥沼要跳過', () => {
+  // 低空輸送帶（港灣）：站著撞到、跳躍撞到；↓ 壓扁與 ↑ 天花板安全
+  for (const [label, go] of [
+    ['站著', (w) => run(w, 0.9)],
+    ['跳躍', (w) => { w.update(DT, { jumpPressed: true, jumpHeld: true }); run(w, 1.0, { jumpHeld: true }); }],
+  ]) {
+    const w = quietWorld();
+    w.obstacles.push(...PATTERNS.gantry.build(PLAYER.x + 420).obstacles);
+    go(w);
+    assert.equal(w.mode, MODE.GAMEOVER, `輸送帶：${label}會撞到`);
+  }
+  const gFlat = quietWorld();
+  gFlat.obstacles.push(...PATTERNS.gantry.build(PLAYER.x + 420).obstacles);
+  gFlat.coins.push(...PATTERNS.gantry.build(PLAYER.x + 420).coins);
+  gFlat.update(DT, { downPressed: true });
+  run(gFlat, 1.3);
+  assert.equal(gFlat.mode, MODE.PLAYING, '輸送帶：↓ 壓扁可鑽過去');
+  assert.equal(gFlat.player.flat, true);
+  assert.equal(gFlat.coinCount, 6, '壓扁時順手收集 6 枚貼地金幣');
+  const gCeil = quietWorld();
+  gCeil.obstacles.push(...PATTERNS.gantry.build(PLAYER.x + 420).obstacles);
+  gCeil.update(DT, { upPressed: true });
+  run(gCeil, 1.3);
+  assert.equal(gCeil.mode, MODE.PLAYING, '輸送帶：↑ 天花板可從上方通過');
+
+  // 沙塵暴（沙丘）：站著、壓扁、跳躍、二段跳都會被捲走；↑ 天花板安全並收集天花板車道金幣
+  for (const speed of [SPEED.base, SPEED.max]) {
+    for (const [label, policy] of [
+      ['站著', () => ({})],
+      ['壓扁', (i) => (i === 0 ? { downPressed: true } : {})],
+      ['跳躍', (i) => ({ jumpPressed: i === 0, jumpHeld: true })],
+      ['二段跳', (i) => ({ jumpPressed: i === 0 || i === 24, jumpHeld: true })],
+    ]) {
+      const w = quietWorld();
+      if (speed !== SPEED.base) w.distance = SPEED.rampDistance;
+      w.obstacles.push(...PATTERNS.sandstorm.build(PLAYER.x + 420).obstacles);
+      run(w, 1.6, policy);
+      assert.equal(w.mode, MODE.GAMEOVER, `沙塵暴 @ ${speed}：${label}會被捲走`);
+    }
+    const w = quietWorld();
+    if (speed !== SPEED.base) w.distance = SPEED.rampDistance;
+    w.obstacles.push(...PATTERNS.sandstorm.build(PLAYER.x + 420).obstacles);
+    w.coins.push(...PATTERNS.sandstorm.build(PLAYER.x + 420).coins);
+    w.update(DT, { upPressed: true });
+    run(w, 1.6);
+    assert.equal(w.mode, MODE.PLAYING, `沙塵暴 @ ${speed}：↑ 天花板倒立可安全通過`);
+    assert.equal(w.player.lane, 'ceiling');
+    assert.equal(w.coinCount, 5, '倒立通過時直接收集 5 枚天花板車道金幣');
+  }
+
+  // 林間泥沼（森林）：站著、壓扁都會掉進去；跳躍與天花板安全
+  const bogStand = quietWorld();
+  bogStand.obstacles.push(...PATTERNS.bog.build(PLAYER.x + 420).obstacles);
+  run(bogStand, 1.1);
+  assert.equal(bogStand.mode, MODE.GAMEOVER, '泥沼：站著會陷進去');
+  const bogFlat = quietWorld();
+  bogFlat.obstacles.push(...PATTERNS.bog.build(PLAYER.x + 420).obstacles);
+  bogFlat.update(DT, { downPressed: true });
+  run(bogFlat, 1.1);
+  assert.equal(bogFlat.mode, MODE.GAMEOVER, '泥沼：壓扁也會陷進去');
+  const bogJump = quietWorld();
+  bogJump.obstacles.push(...PATTERNS.bog.build(PLAYER.x + 110).obstacles);
+  bogJump.update(DT, { jumpPressed: true, jumpHeld: true });
+  run(bogJump, 1.2, { jumpHeld: true });
+  assert.equal(bogJump.mode, MODE.PLAYING, '泥沼：長按跳躍可越過');
+  const bogCeil = quietWorld();
+  bogCeil.obstacles.push(...PATTERNS.bog.build(PLAYER.x + 420).obstacles);
+  bogCeil.update(DT, { upPressed: true });
+  run(bogCeil, 1.2);
+  assert.equal(bogCeil.mode, MODE.PLAYING, '泥沼：↑ 天花板可越過');
+
+  // 冰瀑隧道（雪原）：站著、倒立都會撞到；↓ 壓扁可鑽過並收集貼地金幣
+  for (const [label, policy] of [
+    ['站著', () => ({})],
+    ['倒立', (i) => (i === 0 ? { upPressed: true } : {})],
+  ]) {
+    const w = quietWorld();
+    w.obstacles.push(...PATTERNS.icefall.build(PLAYER.x + 420).obstacles);
+    run(w, 1.3, policy);
+    assert.equal(w.mode, MODE.GAMEOVER, `冰瀑：${label}會撞到`);
+  }
+  const iceFlat = quietWorld();
+  iceFlat.obstacles.push(...PATTERNS.icefall.build(PLAYER.x + 420).obstacles);
+  iceFlat.coins.push(...PATTERNS.icefall.build(PLAYER.x + 420).coins);
+  iceFlat.update(DT, { downPressed: true });
+  run(iceFlat, 1.4);
+  assert.equal(iceFlat.mode, MODE.PLAYING, '冰瀑：↓ 壓扁可鑽過去');
+  assert.equal(iceFlat.coinCount, 5, '壓扁時順手收集 5 枚貼地金幣');
+});
+
+test('無敵星 vs 環境陷阱：只保護、不粉碎（輸送帶、沙塵暴、泥沼、冰瀑都不會被撞碎）', () => {
+  for (const id of ['gantry', 'sandstorm', 'bog', 'icefall']) {
+    const w = quietWorld();
+    w.player.star = POWERUP.star.duration;
+    w.obstacles.push(...PATTERNS[id].build(PLAYER.x + 300).obstacles);
+    const events = run(w, 1.6);
+    assert.equal(w.mode, MODE.PLAYING, `${id}：無敵星期間可安全通過環境陷阱`);
+    assert.ok(!events.some((e) => e.type === 'smash'), `${id} 不應被無敵星粉碎`);
+    assert.equal(w.obstacles.filter((o) => o.type === id).length, 1, `${id} 應保留在場上`);
+  }
+});
+
+test('無敵星：可撞碎噴發中的沙暴噴柱；休眠／預警中的噴柱沒有碰撞也不會有 smash', () => {
+  const world = quietWorld();
+  world.time = 0.65;
+  world.player.star = POWERUP.star.duration;
+  world.obstacles.push(...PATTERNS.geyser.build(PLAYER.x + 20).obstacles);
+  const events = world.update(DT, {});
+  assert.ok(events.some((e) => e.type === 'smash'), '無敵星撞到噴發中的沙暴噴柱應發出 smash');
+  assert.equal(world.mode, MODE.PLAYING);
+  assert.equal(world.smashed, 1);
+
+  const calm = quietWorld();
+  calm.time = 2.2; // 相位 0.2 → 預警中
+  calm.player.star = POWERUP.star.duration;
+  calm.obstacles.push(...PATTERNS.geyser.build(PLAYER.x + 20).obstacles);
+  const calmEvents = calm.update(DT, {});
+  assert.ok(!calmEvents.some((e) => e.type === 'smash'));
+  assert.equal(calm.obstacles.length, 1, '休眠中的噴柱不會被撞碎');
+  assert.equal(calm.mode, MODE.PLAYING);
+});
+
+test('金幣復活：GAME OVER 後復活、2.2 秒無敵可穿過障礙、同局分數距離保留、每局最多 2 次', () => {
+  const w = quietWorld();
+  assert.equal(w.revive(), false, '遊戲進行中不能復活');
+  w.distance = 5000;
+  w.obstacles.push(spikeAt(PLAYER.x + 10));
+  const over = run(w, 0.2);
+  assert.ok(over.some((e) => e.type === 'gameover'));
+  assert.equal(w.mode, MODE.GAMEOVER);
+  assert.equal(w.player.alive, false);
+  const distAtDeath = w.distance;
+  const scoreAtDeath = w.score;
+
+  assert.equal(w.revive(), true);
+  assert.equal(w.mode, MODE.PLAYING);
+  assert.equal(w.player.alive, true);
+  assert.ok(Math.abs(w.player.invincible - REVIVE.invincible) < 1e-9, '復活後應有 2.2 秒無敵');
+  assert.equal(w.distance, distAtDeath, '復活不重置距離');
+  assert.equal(w.score, scoreAtDeath, '復活不重置分數');
+  assert.equal(w.revives, 1);
+
+  // 無敵期間再撞障礙不會死，無敵會遞減
+  w.obstacles.push(spikeAt(PLAYER.x + 10));
+  run(w, 0.6);
+  assert.equal(w.mode, MODE.PLAYING, '復活後無敵期間撞到障礙不會死');
+  assert.ok(w.player.invincible > 0 && w.player.invincible < REVIVE.invincible, '無敵時間應在倒數');
+
+  // 無敵結束後再撞 → 第二次死亡 → 可再復活一次
+  w.player.invincible = 0;
+  w.obstacles.push(spikeAt(PLAYER.x + 10));
+  run(w, 0.2);
+  assert.equal(w.mode, MODE.GAMEOVER);
+  assert.equal(w.revive(), true);
+  assert.equal(w.revives, 2);
+  assert.equal(w.mode, MODE.PLAYING);
+
+  // 第三次死亡：已達每局上限，不能再復活
+  w.player.invincible = 0;
+  w.obstacles.push(spikeAt(PLAYER.x + 10));
+  run(w, 0.2);
+  assert.equal(w.mode, MODE.GAMEOVER);
+  assert.equal(w.revive(), false, '每局最多復活 2 次');
+  assert.equal(w.revives, 2);
+  assert.equal(w.summary().revives, 2);
+
+  // 新的一局重新計算復活次數
+  w.start();
+  assert.equal(w.revives, 0);
+  assert.equal(w.summary().revives, 0);
+});
+
+test('商店永久升級：開局護盾、磁鐵 +3 秒、金幣狂熱 +2 秒，且新的一局仍保留', () => {
+  const w = quietWorld();
+  assert.equal(w.player.shield, false, '沒有升級時開局不帶護盾');
+  w.setUpgrades({ startShield: true, magnetBonus: 3, feverBonus: 2 });
+  w.start();
+  assert.equal(w.player.shield, true, '開局護盾：start() 自帶護盾');
+
+  // 護盾擋下第一次撞擊
+  w.obstacles.push(spikeAt(PLAYER.x + 10));
+  const first = run(w, 0.2);
+  assert.ok(first.some((e) => e.type === 'shieldBreak'), '開局護盾應擋下一次撞擊');
+  assert.equal(w.mode, MODE.PLAYING);
+  w.player.invincible = 0;
+
+  // 磁鐵強化：7 + 3 = 10 秒
+  const pb = w.player.hitbox;
+  w.powerups.push({ type: 'magnet', x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 18, taken: false });
+  w.update(DT, {});
+  assert.ok(Math.abs(w.player.magnet - (POWERUP.magnet.duration + 3)) < 0.05, '磁鐵應持續 10 秒');
+
+  // 狂熱延長：6 + 2 = 8 秒
+  for (let i = 0; i < 20; i++) {
+    w.coins.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 13, taken: false });
+    w.update(DT, {});
+  }
+  assert.equal(w.fevers, 1);
+  assert.ok(Math.abs(w.fever - (FEVER.duration + 2)) < 0.05, '金幣狂熱應持續 8 秒');
+
+  // 新的一局仍保留升級
+  w.start();
+  assert.equal(w.player.shield, true);
+  w.setUpgrades({ startShield: false, magnetBonus: 0, feverBonus: 0 });
+  w.start();
+  assert.equal(w.player.shield, false, '取消升級後開局不再帶護盾');
+});

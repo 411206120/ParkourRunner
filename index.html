@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#07051a">
+  <meta name="description" content="霓虹跑酷 NEON RUNNER：以 HTML5 Canvas 製作的霓虹風格無限跑酷遊戲。按 ↑ 上天花板倒立、↓ 落地壓扁、Space 跳躍，挑戰最高分！">
+  <title>霓虹跑酷 NEON RUNNER</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230b0a2a'/%3E%3Cpath d='M18 80 L38 28 L52 60 L64 42 L84 80 Z' fill='%235cf6ff'/%3E%3Ccircle cx='70' cy='24' r='8' fill='%23ff4fd8'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="app">
+    <div id="stage" aria-label="霓虹跑酷遊戲畫面">
+      <canvas id="game" width="1280" height="720" aria-label="遊戲畫面"></canvas>
+
+      <!-- 遊戲中 HUD -->
+      <header id="hud" class="hud hidden">
+        <div class="hud-group hud-left">
+          <div class="hud-pill"><span class="hud-label">分數</span><span id="hud-score" class="hud-value">000000</span></div>
+          <div class="hud-pill"><span class="hud-label">距離</span><span id="hud-distance" class="hud-value">0 m</span></div>
+          <div class="hud-pill"><span class="hud-label">金幣</span><span id="hud-coins" class="hud-value coin">0</span></div>
+          <div class="hud-pill hud-pill-zone"><span class="hud-label">區域</span><span id="hud-zone" class="hud-value zone">月夜港灣</span></div>
+          <div id="hud-buffs" class="hud-buffs">
+            <span id="hud-shield" class="hud-buff buff-shield hidden">護盾待命</span>
+            <span id="hud-magnet" class="hud-buff buff-magnet hidden">磁鐵 <b>7.0</b>s</span>
+            <span id="hud-star" class="hud-buff buff-star hidden">無敵 <b>6.0</b>s</span>
+            <span id="hud-slow" class="hud-buff buff-slow hidden">慢速 <b>6.0</b>s</span>
+            <span id="hud-spring" class="hud-buff buff-spring hidden">彈簧 <b>8.0</b>s</span>
+            <span id="hud-double" class="hud-buff buff-double hidden">金幣×2 <b>8.0</b>s</span>
+            <span id="hud-dash" class="hud-buff buff-dash hidden">衝刺 <b>4.0</b>s</span>
+            <span id="hud-fever" class="hud-buff buff-fever hidden">狂熱×2 <b>6.0</b>s</span>
+          </div>
+        </div>
+        <div class="hud-group hud-right">
+          <div class="hud-best">最高 <span id="hud-best">0</span></div>
+          <button id="btn-mute" class="icon-btn" type="button" aria-label="切換音效">♪ 開</button>
+          <button id="btn-pause" class="icon-btn" type="button" aria-label="暫停遊戲">Ⅱ 暫停</button>
+        </div>
+      </header>
+
+      <!-- 主選單 -->
+      <section id="screen-menu" class="overlay">
+        <div class="menu-card">
+          <div class="menu-hero">
+            <p class="eyebrow">HTML5 CANVAS · ENDLESS RUNNER</p>
+            <h1 class="title"><span class="title-neon">霓虹</span><span class="title-run">跑酷</span></h1>
+            <p class="subtitle">NEON RUNNER</p>
+            <p class="tagline">穿越月夜港灣、暮色沙丘、霧之森林與極光雪原，每 1,200 公尺換一座風景；<br>按 ↑ 上天花板倒立、↓ 落地壓扁、Space 跳躍，四區各有專屬障礙等你挑戰！</p>
+            <div class="menu-actions">
+              <button id="btn-start" class="btn btn-primary" type="button">開始跑酷 <span class="key-hint">Space</span></button>
+              <button id="btn-shop" class="btn btn-shop" type="button">金幣商店</button>
+              <button id="btn-mute-menu" class="btn btn-ghost" type="button">音效：開</button>
+            </div>
+            <div class="menu-stats">
+              <div class="stat"><span class="stat-label">最高分</span><strong id="menu-best">0</strong></div>
+              <div class="stat"><span class="stat-label">持有金幣</span><strong id="menu-coins">0</strong></div>
+              <div class="stat"><span class="stat-label">遊玩次數</span><strong id="menu-runs">0</strong></div>
+            </div>
+          </div>
+
+          <aside class="howto" aria-label="操作說明">
+            <h2>操作說明</h2>
+            <ul class="howto-list">
+              <li>
+                <div class="keys"><kbd>Space</kbd></div>
+                <div><strong>跳躍</strong><span>長按跳更高、空中再按＝二段跳；倒立時往地板方向彈開再吸回天花板</span></div>
+              </li>
+              <li>
+                <div class="keys"><kbd>↑</kbd><kbd>W</kbd></div>
+                <div><strong>翻上天花板</strong><span>倒立在天花板奔跑，躲開地面障礙；再按 ↑ 可中途吸附回天花板</span></div>
+              </li>
+              <li>
+                <div class="keys"><kbd>↓</kbd><kbd>S</kbd></div>
+                <div><strong>落地壓扁</strong><span>回到地面並壓扁（高 30px），可穿過低空障礙；按跳躍解除</span></div>
+              </li>
+              <li>
+                <div class="keys"><kbd>P</kbd><kbd>Esc</kbd></div>
+                <div><strong>暫停</strong><span>↑／↓ 切換有 0.22 秒冷卻，留意天花板也有危險</span></div>
+              </li>
+              <li>
+                <div class="keys"><kbd>M</kbd></div>
+                <div><strong>音效開關</strong><span>安靜地跑也可以</span></div>
+              </li>
+            </ul>
+            <p class="howto-note">每 1,200 公尺換一區：四區各有專屬障礙與<b>環境陷阱</b>（沙塵暴只能 ↑ 倒立、冰瀑只能 ↓ 壓扁）。連擊 20 觸發「<b>金幣狂熱 ×2</b>」、貼身閃過「<b>極限閃避 +15</b>」、吃到<b>衝刺暴走</b>無敵向前衝！<b>金幣</b>可在商店買永久升級，或在 GAME OVER 時<b>復活</b>！</p>
+            <div class="legend">
+              <span><i class="dot dot-ceil"></i>港灣：吊鉤尖刺／擺盪吊鉤／輸送帶（↓ 或 ↑）</span>
+              <span><i class="dot dot-spike"></i>沙丘：流沙坑／沙暴噴柱；沙塵暴只能 ↑ 倒立</span>
+              <span><i class="dot dot-wall"></i>森林：滾木／荊棘／泥沼（跳過）；樹冠缺口</span>
+              <span><i class="dot dot-ceil"></i>雪原：冰柱／雷射閘；冰瀑只能 ↓ 壓扁</span>
+              <span><i class="dot dot-spike"></i>尖刺／流沙坑：跳或按 ↑</span>
+              <span><i class="dot dot-drone"></i>無人機／荊棘／雷射閘／低樑：↓ 壓扁</span>
+              <span><i class="dot dot-wall"></i>貨櫃／岩壁：↑ 上天花板或二段跳</span>
+              <span><i class="dot dot-shield"></i>稀有道具：護盾・彈簧鞋・磁鐵・沙漏・雙倍金幣・無敵星・衝刺暴走</span>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 金幣商店 -->
+      <section id="screen-shop" class="overlay hidden">
+        <div class="panel panel-shop">
+          <p class="eyebrow">COIN SHOP</p>
+          <h2 class="panel-title">金幣商店</h2>
+          <p class="panel-desc">用金幣購買永久升級（每項限購一次）；金幣也能在 GAME OVER 時用來復活。<br>持有金幣：<strong id="shop-coins" class="shop-coins">0</strong></p>
+          <div id="shop-list" class="shop-list"></div>
+          <p id="shop-msg" class="shop-msg" role="status"></p>
+          <div class="panel-actions">
+            <button id="btn-shop-close" class="btn btn-primary" type="button">返回主選單</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 暫停 -->
+      <section id="screen-pause" class="overlay hidden">
+        <div class="panel">
+          <p class="eyebrow">PAUSED</p>
+          <h2 class="panel-title">已暫停</h2>
+          <p class="panel-desc">按 <kbd>P</kbd> 或 <kbd>Esc</kbd> 繼續遊戲</p>
+          <div class="panel-actions">
+            <button id="btn-resume" class="btn btn-primary" type="button">繼續遊戲</button>
+            <button id="btn-restart-pause" class="btn btn-ghost" type="button">重新開始</button>
+            <button id="btn-menu-pause" class="btn btn-ghost" type="button">返回主選單</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 遊戲結束 -->
+      <section id="screen-gameover" class="overlay hidden">
+        <div class="panel panel-over">
+          <p id="record-badge" class="record-badge hidden">★ 新紀錄 ★</p>
+          <h2 class="panel-title gameover-title">GAME OVER</h2>
+          <p id="over-message" class="panel-desc">再調整一下節奏，下一局會更好！</p>
+          <p id="over-extra" class="over-extra"></p>
+          <p id="over-wallet" class="over-wallet"></p>
+          <div class="result-grid">
+            <div class="result-item"><span>本局分數</span><strong id="over-score">0</strong></div>
+            <div class="result-item"><span>跑出距離</span><strong id="over-distance">0 m</strong></div>
+            <div class="result-item"><span>收集金幣</span><strong id="over-coins">0</strong></div>
+            <div class="result-item"><span>最高分</span><strong id="over-best">0</strong></div>
+          </div>
+          <p id="revive-note" class="revive-note"></p>
+          <div class="panel-actions">
+            <button id="btn-revive" class="btn btn-revive hidden" type="button">復活</button>
+            <button id="btn-restart" class="btn btn-primary" type="button">再玩一次 <span class="key-hint">Enter</span></button>
+            <button id="btn-menu" class="btn btn-ghost" type="button">返回主選單</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 進入新區域時的提示橫幅 -->
+      <div id="zone-toast" class="zone-toast hidden" role="status">
+        <span class="zone-toast-label">進入新區域</span>
+        <strong id="zone-toast-name">暮色沙丘</strong>
+      </div>
+
+      <!-- 觸控按鈕（僅觸控裝置、遊玩中顯示） -->
+      <div id="touch-controls">
+        <div class="touch-left">
+          <button id="touch-ceiling" class="touch-btn touch-ceiling" type="button">↑ 天花板</button>
+          <button id="touch-flat" class="touch-btn touch-flat" type="button">↓ 壓扁</button>
+        </div>
+        <button id="touch-jump" class="touch-btn touch-jump" type="button">跳躍</button>
+      </div>
+    </div>
+
+    <p class="footnote">Vibe Coding 期末專案 · 純 HTML / CSS / JavaScript，免安裝、免建置</p>
+  </main>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

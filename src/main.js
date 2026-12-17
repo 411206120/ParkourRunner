@@ -1,0 +1,578 @@
+// main.js：把「模擬（World）」、「畫面（Renderer）」、「輸入（Input）」、「音效（Audio）」
+// 與 DOM 介面黏合在一起。遊戲規則都寫在 game/ 與 core/ 裡，這裡只負責流程控制。
+
+import { formatScore } from './core/math.js';
+import { createInput } from './core/input.js';
+import { createStorage } from './core/storage.js';
+import { AudioManager } from './core/audio.js';
+import { MODE, World } from './game/world.js';
+import { ZONE_NAMES } from './game/zones.js';
+import { REVIVE, SHOP_ITEMS } from './config.js';
+import { Renderer } from './render/renderer.js';
+
+const $ = (id) => document.getElementById(id);
+
+function getLocalStorage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- 核心物件 ----------
+const storage = createStorage(getLocalStorage());
+const world = new World();
+const renderer = new Renderer($('game'));
+const audio = new AudioManager();
+const input = createInput(window);
+
+// ---------- DOM 元素 ----------
+const stage = $('stage');
+const hud = $('hud');
+const hudScore = $('hud-score');
+const hudDistance = $('hud-distance');
+const hudCoins = $('hud-coins');
+const hudZone = $('hud-zone');
+const hudShield = $('hud-shield');
+const hudMagnet = $('hud-magnet');
+const hudStar = $('hud-star');
+const hudSlow = $('hud-slow');
+const hudSpring = $('hud-spring');
+const hudDouble = $('hud-double');
+const hudDash = $('hud-dash');
+const hudFever = $('hud-fever');
+const zoneToast = $('zone-toast');
+const zoneToastName = $('zone-toast-name');
+const overExtra = $('over-extra');
+const hudBest = $('hud-best');
+const btnPause = $('btn-pause');
+const btnMute = $('btn-mute');
+const btnMuteMenu = $('btn-mute-menu');
+const screenMenu = $('screen-menu');
+const screenPause = $('screen-pause');
+const screenGameover = $('screen-gameover');
+const menuBest = $('menu-best');
+const menuCoins = $('menu-coins');
+const menuRuns = $('menu-runs');
+const recordBadge = $('record-badge');
+const overMessage = $('over-message');
+const overScore = $('over-score');
+const overDistance = $('over-distance');
+const overCoins = $('over-coins');
+const overBest = $('over-best');
+const touchJump = $('touch-jump');
+const touchCeiling = $('touch-ceiling');
+const touchFlat = $('touch-flat');
+const screenShop = $('screen-shop');
+const btnShop = $('btn-shop');
+const btnShopClose = $('btn-shop-close');
+const shopCoins = $('shop-coins');
+const shopList = $('shop-list');
+const shopMsg = $('shop-msg');
+const btnRevive = $('btn-revive');
+const reviveNote = $('revive-note');
+const overWallet = $('over-wallet');
+
+// ---------- 狀態 ----------
+let screen = 'menu'; // 'menu' | 'shop' | 'none'（遊玩中）| 'pause' | 'gameover'
+let recordCooldown = 0; // 遊戲結束後短暫鎖住快捷鍵，避免誤觸立即重開
+let zoneToastTimer = null;
+let creditedCoins = 0; // 本局已結算入帳的金幣數（復活後只結算新增的部分，避免重複加幣）
+let runCounted = false; // 本局是否已計入「遊玩次數」（復活後再次結算不重複計算）
+let lastHud = {
+  score: -1, distance: -1, coins: -1, shield: null, zone: -1,
+  magnet: -1, star: -1, slow: -1, spring: -1, double: -1, dash: -1, fever: -1, best: -1,
+};
+
+function setScreen(next) {
+  screen = next;
+  screenMenu.classList.toggle('hidden', next !== 'menu');
+  screenShop.classList.toggle('hidden', next !== 'shop');
+  screenPause.classList.toggle('hidden', next !== 'pause');
+  screenGameover.classList.toggle('hidden', next !== 'gameover');
+  hud.classList.toggle('hidden', next === 'menu' || next === 'shop');
+  stage.classList.toggle('is-playing', next === 'none');
+}
+
+function refreshMeta() {
+  const state = storage.getState();
+  menuBest.textContent = state.bestScore.toLocaleString('zh-TW');
+  menuCoins.textContent = state.totalCoins.toLocaleString('zh-TW');
+  menuRuns.textContent = state.runs.toLocaleString('zh-TW');
+  hudBest.textContent = state.bestScore.toLocaleString('zh-TW');
+  btnMute.textContent = state.muted ? '♪ 關' : '♪ 開';
+  btnMuteMenu.textContent = state.muted ? '音效：關' : '音效：開';
+  audio.setMuted(state.muted);
+}
+
+function resetHudCache() {
+  lastHud = {
+    score: -1, distance: -1, coins: -1, shield: null, zone: -1,
+    magnet: -1, star: -1, slow: -1, spring: -1, double: -1, dash: -1, fever: -1, best: -1,
+  };
+}
+
+// 計時型道具的 HUD 徽章：remaining 為剩餘秒數
+function updateBuff(el, remaining, key) {
+  const tenths = remaining > 0 ? Math.ceil(remaining * 10) / 10 : 0;
+  if (tenths === 0) {
+    if (lastHud[key] !== 0) {
+      el.classList.add('hidden');
+      lastHud[key] = 0;
+    }
+    return;
+  }
+  if (lastHud[key] !== tenths) {
+    el.classList.remove('hidden');
+    const b = el.querySelector('b');
+    if (b) b.textContent = tenths.toFixed(1);
+    lastHud[key] = tenths;
+  }
+}
+
+function showZoneToast(name) {
+  zoneToastName.textContent = name;
+  zoneToast.classList.remove('hidden', 'show');
+  void zoneToast.offsetWidth; // 重新觸發轉場動畫
+  zoneToast.classList.add('show');
+  if (zoneToastTimer) clearTimeout(zoneToastTimer);
+  zoneToastTimer = setTimeout(() => {
+    zoneToast.classList.remove('show');
+    zoneToast.classList.add('hidden');
+  }, 2400);
+}
+
+function hideZoneToast() {
+  if (zoneToastTimer) {
+    clearTimeout(zoneToastTimer);
+    zoneToastTimer = null;
+  }
+  zoneToast.classList.remove('show');
+  zoneToast.classList.add('hidden');
+}
+
+function updateHud() {
+  const score = world.score;
+  if (score !== lastHud.score) {
+    hudScore.textContent = formatScore(score);
+    lastHud.score = score;
+  }
+  const meters = world.meters;
+  if (meters !== lastHud.distance) {
+    hudDistance.textContent = `${meters} m`;
+    lastHud.distance = meters;
+  }
+  if (world.coinCount !== lastHud.coins) {
+    hudCoins.textContent = String(world.coinCount);
+    lastHud.coins = world.coinCount;
+  }
+  if (world.zoneIndex !== lastHud.zone) {
+    hudZone.textContent = ZONE_NAMES[world.zoneIndex];
+    lastHud.zone = world.zoneIndex;
+  }
+  const shield = world.player.shield;
+  if (shield !== lastHud.shield) {
+    hudShield.classList.toggle('hidden', !shield);
+    lastHud.shield = shield;
+  }
+  updateBuff(hudMagnet, world.player.magnet, 'magnet');
+  updateBuff(hudStar, world.player.star, 'star');
+  updateBuff(hudSlow, world.player.slow, 'slow');
+  updateBuff(hudSpring, world.player.spring, 'spring');
+  updateBuff(hudDouble, world.player.double, 'double');
+  updateBuff(hudDash, world.player.dash, 'dash');
+  updateBuff(hudFever, world.fever, 'fever');
+}
+
+// ---------- 商店與升級 ----------
+// 把存檔中已購買的永久升級套用到 World（每局開始或購買後呼叫）
+function applyUpgrades() {
+  const owned = storage.getState().upgrades;
+  world.setUpgrades({
+    startShield: owned.includes('startShield'),
+    magnetBonus: owned.includes('magnetPlus') ? 3 : 0,
+    feverBonus: owned.includes('feverPlus') ? 2 : 0,
+  });
+}
+
+function renderShop(message = '') {
+  const state = storage.getState();
+  shopCoins.textContent = state.totalCoins.toLocaleString('zh-TW');
+  shopList.textContent = '';
+  for (const item of SHOP_ITEMS) {
+    const owned = state.upgrades.includes(item.id);
+    const affordable = state.totalCoins >= item.price;
+    const row = document.createElement('div');
+    row.className = `shop-item${owned ? ' owned' : ''}`;
+
+    const info = document.createElement('div');
+    info.className = 'shop-item-info';
+    const name = document.createElement('strong');
+    name.textContent = item.name;
+    const desc = document.createElement('span');
+    desc.textContent = item.desc;
+    info.append(name, desc);
+
+    const buy = document.createElement('button');
+    buy.type = 'button';
+    buy.className = `btn shop-buy ${owned ? 'btn-ghost' : 'btn-revive'}`;
+    buy.dataset.id = item.id;
+    if (owned) {
+      buy.textContent = '已擁有';
+      buy.disabled = true;
+    } else {
+      buy.textContent = `${item.price} 金幣`;
+      buy.disabled = !affordable;
+      if (!affordable) buy.title = '金幣不足';
+    }
+    buy.addEventListener('click', () => buyShopItem(item.id));
+    row.append(info, buy);
+    shopList.append(row);
+  }
+  shopMsg.textContent = message;
+}
+
+function openShop() {
+  audio.unlock();
+  audio.play('ui');
+  renderShop();
+  setScreen('shop');
+}
+
+function closeShop() {
+  audio.play('ui');
+  refreshMeta();
+  setScreen('menu');
+}
+
+function buyShopItem(id) {
+  const item = SHOP_ITEMS.find((entry) => entry.id === id);
+  if (!item) return;
+  audio.unlock();
+  const result = storage.buyUpgrade(id, item.price);
+  if (result.ok) {
+    applyUpgrades();
+    audio.play('buy');
+    refreshMeta();
+    renderShop(`已購買「${item.name}」！下一局開始生效。`);
+  } else {
+    audio.play('ui');
+    renderShop(result.reason === 'owned' ? '這項升級已經擁有了。' : '金幣不足，再跑幾局收集金幣吧！');
+  }
+}
+
+// ---------- 流程控制 ----------
+function startGame() {
+  audio.unlock();
+  audio.play('start');
+  creditedCoins = 0;
+  runCounted = false;
+  applyUpgrades();
+  world.start();
+  renderer.resetEffects();
+  input.reset();
+  resetHudCache();
+  hideZoneToast();
+  recordCooldown = 0;
+  setScreen('none');
+  audio.startMusic();
+  updateHud();
+}
+
+function pauseGame() {
+  if (world.mode !== MODE.PLAYING) return;
+  world.pause();
+  input.reset();
+  audio.stopMusic();
+  audio.play('ui');
+  setScreen('pause');
+}
+
+function resumeGame() {
+  if (world.mode !== MODE.PAUSED) return;
+  audio.unlock();
+  world.resume();
+  input.reset();
+  audio.startMusic();
+  audio.play('ui');
+  setScreen('none');
+}
+
+function goMenu() {
+  world.reset();
+  creditedCoins = 0;
+  runCounted = false;
+  renderer.resetEffects();
+  input.reset();
+  audio.stopMusic();
+  audio.play('ui');
+  resetHudCache();
+  hideZoneToast();
+  refreshMeta();
+  setScreen('menu');
+}
+
+function toggleMute() {
+  audio.unlock();
+  const current = storage.getState().muted;
+  storage.setMuted(!current);
+  refreshMeta();
+  audio.play('ui');
+}
+
+// 更新結算面板上的復活按鈕與說明（錢包 = 存檔中可花用的金幣，已含本局入帳的金幣）
+function updateRevivePanel(summary, wallet) {
+  const used = summary.revives;
+  const cost = REVIVE.costs[used];
+  if (cost === undefined) {
+    btnRevive.classList.add('hidden');
+    btnRevive.disabled = true;
+    reviveNote.textContent = '本局復活次數已用完。';
+    return;
+  }
+  const canAfford = wallet >= cost;
+  btnRevive.classList.remove('hidden');
+  btnRevive.disabled = !canAfford;
+  btnRevive.textContent = canAfford ? `花 ${cost} 金幣復活（R）` : `復活需要 ${cost} 金幣`;
+  reviveNote.textContent = `本局第 ${used + 1} 次復活：${cost} 金幣（每局最多 ${REVIVE.costs.length} 次）· 復活後 ${REVIVE.invincible} 秒無敵`;
+}
+
+function onGameOver() {
+  const summary = world.summary();
+  audio.stopMusic();
+  // 結算：第一次死亡計入遊玩次數並入帳全部金幣；復活後再次死亡只補上新收集的金幣與分數
+  const pendingCoins = Math.max(0, summary.coins - creditedCoins);
+  const result = storage.submitRun({ score: summary.score, coins: pendingCoins, countRun: !runCounted });
+  creditedCoins = summary.coins;
+  runCounted = true;
+
+  recordBadge.classList.toggle('hidden', !result.isNewRecord);
+  overMessage.textContent = result.isNewRecord
+    ? '太厲害了！刷新了你的最高紀錄！'
+    : '再調整一下節奏，下一局一定會更好！';
+  overScore.textContent = summary.score.toLocaleString('zh-TW');
+  overDistance.textContent = `${summary.meters} m`;
+  overCoins.textContent = summary.coins.toLocaleString('zh-TW');
+  overBest.textContent = result.bestScore.toLocaleString('zh-TW');
+  const extraBits = [];
+  if (summary.maxCombo >= 5 || summary.bonusScore > 0) {
+    extraBits.push(`最高連擊 ${summary.maxCombo} 枚　·　連擊／粉碎／險過加分 +${summary.bonusScore}`);
+  }
+  if (summary.grazes > 0) extraBits.push(`極限閃避 ${summary.grazes} 次`);
+  if (summary.fevers > 0) extraBits.push(`金幣狂熱 ${summary.fevers} 次`);
+  if (summary.revives > 0) extraBits.push(`已復活 ${summary.revives} 次`);
+  overExtra.textContent = extraBits.length
+    ? extraBits.join('　·　')
+    : '小提示：連續收集金幣每 5 枚加分；連擊 20 觸發金幣狂熱！';
+  overWallet.textContent = `持有金幣 ${result.totalCoins.toLocaleString('zh-TW')}（可用於復活或商店）`;
+  updateRevivePanel(summary, result.totalCoins);
+  refreshMeta();
+  recordCooldown = 0.5;
+  setScreen('gameover');
+}
+
+// 花金幣復活：扣款成功就恢復同一局（2.2 秒無敵），不重置分數與距離
+function reviveRun() {
+  if (world.mode !== MODE.GAMEOVER || screen !== 'gameover') return;
+  const summary = world.summary();
+  const cost = REVIVE.costs[summary.revives];
+  if (cost === undefined) return;
+  const payment = storage.spendCoins(cost);
+  if (!payment.ok) {
+    audio.play('ui');
+    updateRevivePanel(summary, payment.state.totalCoins);
+    return;
+  }
+  if (!world.revive()) return;
+  audio.unlock();
+  audio.play('revive');
+  audio.startMusic();
+  renderer.resetEffects();
+  renderer.processEvents([{ type: 'revive' }], world);
+  recordCooldown = 0;
+  setScreen('none');
+  updateHud();
+  refreshMeta();
+}
+
+function handleEvents(events) {
+  renderer.processEvents(events, world);
+  for (const ev of events) {
+    if (ev.type === 'gameover') {
+      onGameOver();
+    } else {
+      if (ev.type === 'zone') showZoneToast(ZONE_NAMES[ev.index]);
+      audio.play(ev.type);
+    }
+  }
+}
+
+// ---------- 按鈕事件 ----------
+const on = (node, type, handler) => node.addEventListener(type, handler);
+
+on($('btn-start'), 'click', startGame);
+on($('btn-restart'), 'click', startGame);
+on($('btn-restart-pause'), 'click', startGame);
+on($('btn-resume'), 'click', resumeGame);
+on($('btn-menu'), 'click', goMenu);
+on($('btn-menu-pause'), 'click', goMenu);
+on(btnPause, 'click', pauseGame);
+on(btnMute, 'click', toggleMute);
+on(btnMuteMenu, 'click', toggleMute);
+on(btnShop, 'click', openShop);
+on(btnShopClose, 'click', closeShop);
+on(btnRevive, 'click', reviveRun);
+
+// 觸控操作：左下「↑ 天花板」與「↓ 壓扁」點一下即可；右下「跳躍」按住可跳更高，空中再點可二段跳。
+const touchStart = (e) => {
+  e.preventDefault();
+  audio.unlock();
+  input.jumpDown();
+  touchJump.classList.add('pressed');
+};
+const touchEnd = (e) => {
+  e.preventDefault();
+  input.jumpUp();
+  touchJump.classList.remove('pressed');
+};
+on(touchJump, 'pointerdown', touchStart);
+on(touchJump, 'pointerup', touchEnd);
+on(touchJump, 'pointercancel', touchEnd);
+on(touchJump, 'pointerleave', touchEnd);
+const flashPressed = (node) => {
+  node.classList.add('pressed');
+  setTimeout(() => node.classList.remove('pressed'), 130);
+};
+on(touchCeiling, 'pointerdown', (e) => {
+  e.preventDefault();
+  audio.unlock();
+  input.upDown();
+  flashPressed(touchCeiling);
+});
+on(touchFlat, 'pointerdown', (e) => {
+  e.preventDefault();
+  audio.unlock();
+  input.downDown();
+  flashPressed(touchFlat);
+});
+on($('touch-controls'), 'contextmenu', (e) => e.preventDefault());
+
+// 鍵盤快捷鍵（遊戲操作鍵由 input.js 處理）
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  // 保留瀏覽器快捷鍵（例如 Ctrl+M、Alt+方向鍵）給瀏覽器處理
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const code = e.code;
+
+  if (code === 'KeyM') {
+    e.preventDefault();
+    toggleMute();
+    return;
+  }
+
+  if (screen === 'shop') {
+    if (code === 'Escape') {
+      e.preventDefault();
+      closeShop();
+    }
+    return;
+  }
+
+  if (world.mode === MODE.MENU) {
+    if (screen === 'menu' && (code === 'Space' || code === 'Enter')) {
+      e.preventDefault();
+      startGame();
+    }
+  } else if (world.mode === MODE.PLAYING) {
+    if (code === 'KeyP' || code === 'Escape') {
+      e.preventDefault();
+      pauseGame();
+    }
+  } else if (world.mode === MODE.PAUSED) {
+    if (code === 'KeyP' || code === 'Escape' || code === 'Space' || code === 'Enter') {
+      e.preventDefault();
+      resumeGame();
+    }
+  } else if (world.mode === MODE.GAMEOVER) {
+    if (code === 'Enter' || code === 'Space') {
+      e.preventDefault();
+      if (recordCooldown <= 0) startGame();
+    } else if (code === 'KeyR') {
+      e.preventDefault();
+      if (recordCooldown <= 0) reviveRun();
+    }
+  }
+});
+
+// 切到其他分頁時自動暫停
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && world.mode === MODE.PLAYING) pauseGame();
+});
+
+// ---------- 主迴圈 ----------
+let lastTime = performance.now();
+let manualMode = false; // 除錯／截圖用：暫停自動迴圈，改由 __neonRunner.step 手動推進
+
+function frame(now) {
+  const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+  lastTime = now;
+
+  if (manualMode) {
+    renderer.render(world, 0);
+    requestAnimationFrame(frame);
+    return;
+  }
+
+  if (recordCooldown > 0) recordCooldown = Math.max(0, recordCooldown - dt);
+
+  if (world.mode === MODE.PLAYING) {
+    const controls = input.consume();
+    const events = world.update(dt, controls);
+    if (events.length > 0) handleEvents(events);
+    if (world.mode === MODE.PLAYING) updateHud();
+  } else {
+    // 非遊玩狀態時丟棄按鍵邊緣，避免在選單按空白鍵後一開局就跳起來
+    input.consume();
+  }
+
+  renderer.render(world, dt);
+  requestAnimationFrame(frame);
+}
+
+// ---------- 初始化 ----------
+applyUpgrades();
+refreshMeta();
+resetHudCache();
+setScreen('menu');
+requestAnimationFrame(frame);
+
+// 對外除錯／驗收用（例如在瀏覽器 Console 或自動化測試檢查狀態）
+// step(dt, controls)：在背景分頁（rAF 被暫停）時也能以固定步長推進遊戲並更新畫面。
+function debugStep(dt = 1 / 60, controls = {}) {
+  if (world.mode === MODE.PLAYING) {
+    const events = world.update(dt, controls);
+    if (events.length > 0) handleEvents(events);
+    if (world.mode === MODE.PLAYING) updateHud();
+  }
+  renderer.render(world, dt);
+  return world.mode;
+}
+
+window.__neonRunner = {
+  world,
+  renderer,
+  storage,
+  startGame,
+  pauseGame,
+  resumeGame,
+  goMenu,
+  step: debugStep,
+  // 進入／離開手動模式（手動模式下 requestAnimationFrame 只重畫、不推進模擬）
+  setManual(value) {
+    manualMode = value === true;
+    lastTime = performance.now();
+    input.reset();
+    return manualMode;
+  },
+};

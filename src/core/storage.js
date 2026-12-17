@@ -1,0 +1,158 @@
+// 本機存檔：最高分、金幣錢包（可用於商店升級與復活）、遊玩次數、靜音設定、已購買的永久升級。
+// backend 可傳入 localStorage 或測試用的假物件；若儲存失敗會自動退回記憶體。
+export const SAVE_KEY = 'neon-runner-save-v1';
+
+export const DEFAULT_SAVE = Object.freeze({
+  bestScore: 0,
+  totalCoins: 0,
+  runs: 0,
+  muted: false,
+  upgrades: Object.freeze([]),
+});
+
+const UPGRADE_ID_RE = /^[a-z][a-zA-Z0-9]{0,23}$/;
+const MAX_UPGRADES = 12;
+
+function toNonNegativeInt(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.floor(n);
+}
+
+function cleanUpgrades(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const id of value) {
+    if (typeof id !== 'string' || !UPGRADE_ID_RE.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= MAX_UPGRADES) break;
+  }
+  return out;
+}
+
+function defaultSave() {
+  return { ...DEFAULT_SAVE, upgrades: [] };
+}
+
+export function sanitizeSave(raw) {
+  if (!raw || typeof raw !== 'object') return defaultSave();
+  return {
+    bestScore: toNonNegativeInt(raw.bestScore),
+    totalCoins: toNonNegativeInt(raw.totalCoins),
+    runs: toNonNegativeInt(raw.runs),
+    muted: raw.muted === true,
+    upgrades: cleanUpgrades(raw.upgrades),
+  };
+}
+
+export function createStorage(backend = null) {
+  const memory = new Map();
+
+  function readRaw(key) {
+    if (memory.has(key)) return memory.get(key);
+    try {
+      const value = backend?.getItem?.(key);
+      return value ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeRaw(key, value) {
+    memory.set(key, value);
+    try {
+      backend?.setItem?.(key, value);
+    } catch {
+      // 忽略（例如無痕模式或儲存空間已滿），記憶體版本仍可運作。
+    }
+  }
+
+  function getState() {
+    try {
+      const parsed = JSON.parse(readRaw(SAVE_KEY) ?? 'null');
+      return sanitizeSave(parsed);
+    } catch {
+      return defaultSave();
+    }
+  }
+
+  function save(next) {
+    writeRaw(SAVE_KEY, JSON.stringify(next));
+    return next;
+  }
+
+  return {
+    getState,
+
+    // 結算一局：更新最高分、金幣錢包、遊玩次數。回傳最新狀態與是否破紀錄。
+    // countRun = false 用於「同局復活後再次結算」：只補上新收集的金幣與分數，不重複計算遊玩次數。
+    submitRun({ score = 0, coins = 0, countRun = true } = {}) {
+      const prev = getState();
+      const cleanScore = toNonNegativeInt(score);
+      const cleanCoins = toNonNegativeInt(coins);
+      const isNewRecord = cleanScore > prev.bestScore;
+      const next = save({
+        bestScore: Math.max(prev.bestScore, cleanScore),
+        totalCoins: prev.totalCoins + cleanCoins,
+        runs: prev.runs + (countRun ? 1 : 0),
+        muted: prev.muted,
+        upgrades: prev.upgrades,
+      });
+      return { ...next, isNewRecord };
+    },
+
+    // 金幣入帳（例如復活前先把本局金幣存入錢包）
+    addCoins(amount = 0) {
+      const prev = getState();
+      const clean = toNonNegativeInt(amount);
+      if (clean <= 0) return prev;
+      return save({ ...prev, totalCoins: prev.totalCoins + clean });
+    },
+
+    // 花費金幣（復活用）。金幣不足時不扣款，回傳 { ok: false, state }。
+    spendCoins(amount = 0) {
+      const prev = getState();
+      const clean = toNonNegativeInt(amount);
+      if (clean <= 0 || prev.totalCoins < clean) return { ok: false, state: prev };
+      const next = save({ ...prev, totalCoins: prev.totalCoins - clean });
+      return { ok: true, state: next };
+    },
+
+    // 商店購買永久升級：金幣足夠且尚未擁有才扣款解鎖。
+    buyUpgrade(id, price = 0) {
+      const prev = getState();
+      const cleanPrice = toNonNegativeInt(price);
+      if (typeof id !== 'string' || !UPGRADE_ID_RE.test(id)) {
+        return { ok: false, reason: 'invalid', state: prev };
+      }
+      if (prev.upgrades.includes(id)) return { ok: false, reason: 'owned', state: prev };
+      if (cleanPrice <= 0 || prev.totalCoins < cleanPrice) {
+        return { ok: false, reason: 'poor', state: prev };
+      }
+      if (prev.upgrades.length >= MAX_UPGRADES) return { ok: false, reason: 'full', state: prev };
+      const next = save({
+        ...prev,
+        totalCoins: prev.totalCoins - cleanPrice,
+        upgrades: [...prev.upgrades, id],
+      });
+      return { ok: true, state: next };
+    },
+
+    setMuted(muted) {
+      const prev = getState();
+      return save({ ...prev, muted: muted === true });
+    },
+
+    reset() {
+      memory.clear();
+      try {
+        backend?.removeItem?.(SAVE_KEY);
+      } catch {
+        // 忽略
+      }
+      return defaultSave();
+    },
+  };
+}

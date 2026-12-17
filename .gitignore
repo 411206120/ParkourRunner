@@ -1,0 +1,11 @@
+node_modules/
+dist/
+test-output.txt
+*.log
+.DS_Store
+Thumbs.db
+~$*.docx
+~$*.pptx
+
+__pycache__/
+*.pyc

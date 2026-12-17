@@ -1,0 +1,15 @@
+{
+  "name": "neon-runner-parkour",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "霓虹跑酷 NEON RUNNER — 以 HTML5 Canvas 打造的無限跑酷遊戲（Vibe Coding 期末專案）",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test tests/math.test.js tests/player.test.js tests/spawner.test.js tests/storage.test.js tests/world.test.js tests/feasibility.test.js",
+    "build": "node scripts/build.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -309,9 +309,11 @@ npm start       # 本機預覽（仍然是從專案根目錄服務）
 
 ### 方式 A：GitHub Pages（已附 CI 設定）
 
+本專案已上線：**<https://411206120.github.io/ParkourRunner/>**（簡報第 1 頁附遊戲 QR Code）。若要自行重新部署：
+
 1. 在 GitHub 建立新 repo，將本專案 push 上去（分支 `main`）。
-2. 進入 repo 的 **Settings → Pages → Build and deployment → Source**，選擇 **GitHub Actions**。
-3. 推送後 `.github/workflows/deploy.yml` 會自動執行 `npm test`、`npm run build` 並發佈 `dist/`。
+2. 進入 repo 的 **Settings → Pages → Build and deployment → Source**，選擇 **Deploy from a branch → main → / (root)**（根目錄的 `index.html` 就是遊戲本體）。
+3. 若帳號授權含 `workflow` scope，也可改用 **GitHub Actions**：`.github/workflows/deploy.yml` 會執行 `npm test`、`npm run build` 並發佈 `dist/`。
 4. 幾分鐘後即可在 `https://<你的帳號>.github.io/<repo>/` 遊玩。
 
 ### 方式 B：Netlify / Vercel（拖曳或匯入）

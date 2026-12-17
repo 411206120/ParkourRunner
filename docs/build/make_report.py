@@ -952,14 +952,14 @@ jobs:
             ["入口可運作", "以靜態伺服器開啟 dist/，可完成完整遊戲流程", "✔ 通過"],
             ["響應式與觸控", "小尺寸舞台維持 16:9、觸控按鈕（↑ 天花板／↓ 壓扁／跳躍）可操作", "✔ 程式與版面完成，建議實機再確認"],
             ["CI 設定", "`.github/workflows/deploy.yml` 存在且語法正確", "✔ 完成"],
-            ["公開網址", "推送到自己的 GitHub repo 並啟用 Pages 後填入", "＿＿＿＿＿＿＿＿＿＿＿＿（待填）"],
+            ["公開網址", "已推送至 GitHub repo（411206120/ParkourRunner），由 main 分支根目錄以 GitHub Pages 發佈", "✔ https://411206120.github.io/ParkourRunner/"],
         ],
         [2.8, 9.6, 4.2],
         caption="佈署前檢查清單", label="表 6-2",
         first_col_bold=True,
         font_size=8.9,
     )
-    k.p("由於本專案是純靜態網站，沒有後端與資料庫，佈署後不需要任何維運設定；玩家紀錄保存在各自瀏覽器的 localStorage 中。若要更新遊戲，只需 push 新 commit，CI 會重新測試與部署。")
+    k.p("由於本專案是純靜態網站，沒有後端與資料庫，佈署後不需要任何維運設定；玩家紀錄保存在各自瀏覽器的 localStorage 中。目前專案已推送至 GitHub（帳號 411206120 的 ParkourRunner repo），並以 GitHub Pages 從 main 分支根目錄發佈，公開網址為 https://411206120.github.io/ParkourRunner/ ；專案內亦附 .github/workflows/deploy.yml 供 Actions 自動測試與部署。若要更新遊戲，只需 push 新 commit，Pages 便會重新發佈。")
 
     # ================================================================== 7
     k.h1("7　Vibe Coding 協作經驗")
@@ -1255,14 +1255,14 @@ jobs:
             ["影片腳本", "`docs/05_影片腳本與錄製指南.md`", "約 5 分 50 秒影片分鏡、旁白逐字稿與錄製步驟"],
             ["完整程式碼", "`ParkourRunner_完整專案.zip`", "包含原始碼、測試、文件（報告、簡報等）、截圖與設定"],
             ["程式碼壓縮檔", "`ParkourRunner_程式碼.zip`", "僅原始碼、測試、腳本與 README（不含文件），方便直接執行"],
-            ["線上展示", "（待填）", "推送 GitHub 並啟用 Pages 後的公開網址"],
+            ["線上展示", "`https://411206120.github.io/ParkourRunner/`", "公開網址（GitHub Pages；簡報第 1 頁附 QR Code）"],
         ],
         [2.4, 6.0, 8.2],
         caption="繳交檔案與說明", label="表 D-1",
         first_col_bold=True,
         font_size=8.8,
     )
-    k.p("＊ 封面之組員（李侑澂／411206120）與指導老師（黃謝璋）已填入；公開網址請於推送到 GitHub 並啟用 Pages 後填入。", size=9, color="6E6D8C", align="left")
+    k.p("＊ 封面之組員（李侑澂／411206120）與指導老師（黃謝璋）已填入；公開網址：https://411206120.github.io/ParkourRunner/（簡報第 1 頁附遊戲 QR Code）。", size=9, color="6E6D8C", align="left")
 
     out = DOCS / "02_專案報告.docx"
     k.save(out)

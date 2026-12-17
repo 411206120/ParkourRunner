@@ -43,5 +43,6 @@ py docs/build/build_all.py
 
 - 想改封面上的組員、學號、指導老師：直接編輯 Word／PowerPoint 最快；或修改 `make_proposal.py` 與 `make_report.py` 的 `k.cover(...)` 區塊，以及 `make_pptx.py` 的 `slide_cover()`（目前已填入：組員 李侑澂／學號 411206120／指導老師 黃謝璋）。
 - 簡報的講稿在每頁的「備忘稿」中，由 `make_pptx.py` 各 `slide_*()` 函式最後的 `notes(s, ...)` 產生。
+- 簡報第 1 頁的遊戲 QR Code 來自 `docs/assets/qr-game.png`（指向公開網址 `https://411206120.github.io/ParkourRunner/`，由 `segno` 產生）；若網址變更，重新產生 QR 並覆蓋該檔後執行 `py docs/build/build_all.py`。
 - 文件中的截圖來自 `screenshots/`（目前 27 張，對應第八版金幣商店與局內復活：四區專屬障礙＋四種環境陷阱、七種道具一覽（20-powerups.png）、彈簧鞋＋雙倍金幣（21-buffs-spring-double.png）、衝刺暴走（22-dash-rush.png）、金幣狂熱（23-fever.png）、極限閃避（24-graze.png）、金幣商店（25-shop.png）、GAME OVER 復活按鈕（26-gameover-revive.png）與復活瞬間（27-revive.png））；若遊戲畫面有更新，先重新截圖覆蓋，再執行 `py docs/build/build_all.py`。
 - 頁碼與表格／圖片編號（`label="表 4-1"`、`label="圖 5-1"` 等）是手動標註的；新增或刪除表格、圖片時請一併檢查編號連續性。`k.page_break()` 採「下一段從新頁開始」的段落屬性設定，避免多出空白頁。

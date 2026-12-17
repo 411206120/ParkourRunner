@@ -332,11 +332,20 @@ def slide_cover(prs):
         P(R("指導老師　", 11.5, DIM), R("黃謝璋", 13.5, WHITE, True), after=7),
         P(R("2026 年 12 月　｜　第八版（金幣商店與復活）｜　口頭報告約 12 分鐘", 12, MUTED)),
     ])
+    # 遊戲 QR Code（連到 GitHub Pages 公開網址）
+    card(s, 0.62, 5.64, 1.36, 1.36, fill="FFFFFF", line=CYAN, radius=0.06, line_w=1.5)
+    pic(s, ASSETS / "qr-game.png", 0.70, 5.72, w=1.20, h=1.20, frame=False, line=CYAN)
+    textbox(s, 2.18, 5.78, 4.15, 1.2, [
+        P(R("掃 QR Code 馬上玩", 15.5, YELLOW, True), line=1.0, after=5),
+        P(R("https://411206120.github.io/ParkourRunner/", 9.2, CYAN, True, font=MONO), line=1.0, after=4),
+        P(R("手機掃描即可開啟遊戲　·　GitHub Pages 公開網址", 9.4, MUTED), line=1.1),
+    ])
     pic(s, SHOTS / "03-harbor-swing-hook.png", 6.95, 1.5, w=5.85, frame=True, line="3A3770")
     textbox(s, 6.95, 5.5, 5.85, 0.34, [P(R("▲ 月夜港灣：擺盪吊鉤——四區各有專屬障礙、環境陷阱與七種稀有道具", 10.0, DIM))])
     pill(s, 10.06, 6.1, 2.74, 0.42, "NEON RUNNER · v8", PANEL2, CYAN, size=10.5, line=LINE)
     notes(s, "開場（約 20 秒）：各位老師、同學好。我們的主題是跑酷遊戲，專案名稱是《霓虹跑酷 NEON RUNNER》。"
              "這是一款用原生 HTML5 Canvas 做出來的網頁跑酷遊戲：打開網址就能玩、不用安裝，所有畫面和音效都是程式即時產生的。"
+             "畫面上也放了遊戲的 QR Code，手機掃描後就會開啟 GitHub Pages 的公開網址（https://411206120.github.io/ParkourRunner/），每個人都可以玩。"
              "第五版加入了與地圖連動的環境陷阱：沙塵暴只能按 ↑ 翻上天花板倒立通過，冰瀑隧道只能按 ↓ 壓扁鑽過，讓三顆鍵都有非用不可的時候。"
              "第六版把道具變成稀有但更有趣：間隔拉長到 3,600 到 5,600 像素，並新增彈簧鞋與雙倍金幣。"
              "第七版不只加道具，再新增三種玩法機制：吃到衝刺暴走就無敵向前衝、速度變 1.5 倍並撞碎一般障礙；連擊跨過 20 就觸發 6 秒金幣狂熱、每枚金幣再 ×2，可跟雙倍金幣疊成 ×4；在障礙邊緣 16 像素內擦身而過，還能拿極限閃避 +15。"
@@ -831,15 +840,16 @@ def slide_deploy(prs):
     steps = [
         ("① npm test", "115 / 115 通過；CI 第一步就擋錯", GREEN),
         ("② npm run build", "dist/：index.html、css/、src/（純複製）", CYAN),
-        ("③ GitHub Actions", "upload-pages-artifact → deploy-pages", VIOLET),
-        ("④ 公開網址", "https://<帳號>.github.io/<repo>/", YELLOW),
+        ("③ GitHub Pages", "已推送到 411206120/ParkourRunner，main 分支根目錄發佈", VIOLET),
+        ("④ 公開網址", "https://411206120.github.io/ParkourRunner/", YELLOW),
     ]
     for i, (cmd, desc, color) in enumerate(steps):
         y = 1.3 + i * 0.83
         card(s, 0.55, y, 6.25, 0.72, fill=PANEL, line=LINE, radius=0.1)
         bar(s, 0.55, y + 0.14, 0.07, 0.44, color)
         textbox(s, 0.78, y + 0.1, 2.3, 0.5, [P(R(cmd, 13.5, color, True, font=MONO if i < 2 else FONT))], anchor="middle")
-        textbox(s, 3.15, y + 0.12, 3.55, 0.48, [P(R(desc, 10.5, "CDD7F7"), line=1.15)], anchor="middle")
+        dsize = 9.4 if i == 3 else (9.6 if i == 2 else 10.5)
+        textbox(s, 3.15, y + 0.1, 3.55, 0.52, [P(R(desc, dsize, "CDD7F7"), line=1.12)], anchor="middle")
     code_card(s, 0.55, 4.66, 6.25, 2.24, """on:
   push: { branches: [main] }
 jobs:
@@ -850,10 +860,10 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
       - uses: actions/deploy-pages@v4""",
-              title=".github/workflows/deploy.yml（摘要）", size=9.0, line_spacing=1.05, compact=True)
+              title=".github/workflows/deploy.yml（專案內附）", size=9.0, line_spacing=1.05, compact=True)
     label(s, 7.05, 1.22, "三種佈署方式", YELLOW)
     ways = [
-        ("GitHub Pages（推薦）", "推送 main → CI 自動測試、建置並發佈 dist/", CYAN),
+        ("GitHub Pages（已上線）", "推送 main → Pages 由根目錄發佈；專案內附 Actions 工作流程", CYAN),
         ("Netlify Drop", "npm run build 後，把 dist/ 資料夾拖到 app.netlify.com/drop", PINK),
         ("本機／區網展示", "PORT=8080 HOST=0.0.0.0 npm start，同網段手機可連線", GREEN),
     ]
@@ -865,16 +875,16 @@ jobs:
         textbox(s, 7.28, y + 0.48, 5.32, 0.52, [P(R(desc, 10.5, "CDD7F7"), line=1.2)])
     card(s, 7.05, 5.28, 5.73, 1.6, fill=PANEL2, line=GREEN, radius=0.08)
     textbox(s, 7.28, 5.38, 5.3, 0.32, [P(R("佈署前檢查清單", 12, GREEN, True))])
-    checks = ["115 tests 全數通過", "dist/ 零外部請求", "響應式＋三顆觸控按鈕", "Console 0 錯誤", "CI 設定完成", "公開網址（待填）"]
+    checks = ["115 tests 全數通過", "dist/ 零外部請求", "響應式＋三顆觸控按鈕", "Console 0 錯誤", "CI 設定完成", "公開網址已上線"]
     for i, t in enumerate(checks):
         col, row = i % 2, i // 2
-        mark = "○" if i == 5 else "✓"
-        color = YELLOW if i == 5 else GREEN
+        mark = "✓"
+        color = GREEN
         textbox(s, 7.28 + col * 2.72, 5.75 + row * 0.34, 2.65, 0.3, [P(R(mark + " ", 11, color, True), R(t, 10.5, "D6DDF8"))])
     notes(s, "佈署（約 35 秒）：專案是純靜態網站，建置只是把 index.html、css 和 src 複製到 dist。"
-             "GitHub Actions 流程在推送 main 時會先跑 npm test，115 個測試沒過就不會部署；通過後建置、上傳 artifact，再用官方 deploy-pages 發佈。"
+             "專案已經推送到 GitHub 的 411206120/ParkourRunner，並啟用 GitHub Pages 從 main 分支根目錄發佈；網址是 https://411206120.github.io/ParkourRunner/ ，簡報第 1 頁的 QR Code 就是連到這裡。專案內也附了 GitHub Actions 工作流程，推送時會先跑 npm test，115 個測試沒過就不會部署。"
              "也可以用 Netlify Drop 把 dist 拖上去最快；課堂展示則可以用 npm start，甚至設 HOST=0.0.0.0 讓同網段手機連進來。"
-             "因為沒有後端和資料庫，佈署後沒有維運成本；玩家紀錄存在各自瀏覽器的 localStorage。目前 GitHub repo 與公開網址需要用自己的帳號推送後填入。")
+             "因為沒有後端和資料庫，佈署後沒有維運成本；玩家紀錄存在各自瀏覽器的 localStorage。任何人都可以掃描封面 QR Code 或打開公開網址直接玩。")
 
 
 def slide_review(prs):

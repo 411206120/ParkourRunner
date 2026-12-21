@@ -1,4 +1,4 @@
-// 本機存檔：最高分、金幣錢包（可用於商店升級與復活）、遊玩次數、靜音設定、已購買的永久升級。
+// 本機存檔：最高分、金幣錢包（可用於商店升級、時裝與復活）、遊玩次數、靜音設定、已購買的永久升級與角色時裝。
 // backend 可傳入 localStorage 或測試用的假物件；若儲存失敗會自動退回記憶體。
 export const SAVE_KEY = 'neon-runner-save-v1';
 
@@ -8,10 +8,13 @@ export const DEFAULT_SAVE = Object.freeze({
   runs: 0,
   muted: false,
   upgrades: Object.freeze([]),
+  skins: Object.freeze([]), // 第十一版：已購買的時裝 id（不含預設 default）
+  skin: 'default', // 第十一版：目前穿著的時裝 id
 });
 
 const UPGRADE_ID_RE = /^[a-z][a-zA-Z0-9]{0,23}$/;
 const MAX_UPGRADES = 12;
+const MAX_SKINS = 24;
 
 function toNonNegativeInt(value) {
   const n = Number(value);
@@ -32,18 +35,35 @@ function cleanUpgrades(value) {
   return out;
 }
 
+function cleanSkins(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const id of value) {
+    if (typeof id !== 'string' || !UPGRADE_ID_RE.test(id) || id === 'default' || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= MAX_SKINS) break;
+  }
+  return out;
+}
+
 function defaultSave() {
-  return { ...DEFAULT_SAVE, upgrades: [] };
+  return { ...DEFAULT_SAVE, upgrades: [], skins: [] };
 }
 
 export function sanitizeSave(raw) {
   if (!raw || typeof raw !== 'object') return defaultSave();
+  const skins = cleanSkins(raw.skins);
+  const skin = typeof raw.skin === 'string' && (raw.skin === 'default' || skins.includes(raw.skin)) ? raw.skin : 'default';
   return {
     bestScore: toNonNegativeInt(raw.bestScore),
     totalCoins: toNonNegativeInt(raw.totalCoins),
     runs: toNonNegativeInt(raw.runs),
     muted: raw.muted === true,
     upgrades: cleanUpgrades(raw.upgrades),
+    skins,
+    skin,
   };
 }
 
@@ -99,6 +119,8 @@ export function createStorage(backend = null) {
         runs: prev.runs + (countRun ? 1 : 0),
         muted: prev.muted,
         upgrades: prev.upgrades,
+        skins: prev.skins,
+        skin: prev.skin,
       });
       return { ...next, isNewRecord };
     },
@@ -137,6 +159,37 @@ export function createStorage(backend = null) {
         totalCoins: prev.totalCoins - cleanPrice,
         upgrades: [...prev.upgrades, id],
       });
+      return { ok: true, state: next };
+    },
+
+    // 第十一版：金幣商店購買角色時裝（只改外觀）。金幣足夠且尚未擁有才扣款解鎖。
+    buySkin(id, price = 0) {
+      const prev = getState();
+      const cleanPrice = toNonNegativeInt(price);
+      if (typeof id !== 'string' || !UPGRADE_ID_RE.test(id) || id === 'default') {
+        return { ok: false, reason: 'invalid', state: prev };
+      }
+      if (prev.skins.includes(id)) return { ok: false, reason: 'owned', state: prev };
+      if (cleanPrice <= 0 || prev.totalCoins < cleanPrice) {
+        return { ok: false, reason: 'poor', state: prev };
+      }
+      if (prev.skins.length >= MAX_SKINS) return { ok: false, reason: 'full', state: prev };
+      const next = save({
+        ...prev,
+        totalCoins: prev.totalCoins - cleanPrice,
+        skins: [...prev.skins, id],
+      });
+      return { ok: true, state: next };
+    },
+
+    // 第十一版：穿上已擁有的時裝（預設 default 永遠可用）
+    equipSkin(id) {
+      const prev = getState();
+      if (typeof id !== 'string' || (id !== 'default' && !prev.skins.includes(id))) {
+        return { ok: false, reason: 'locked', state: prev };
+      }
+      if (prev.skin === id) return { ok: true, state: prev };
+      const next = save({ ...prev, skin: id });
       return { ok: true, state: next };
     },
 

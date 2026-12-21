@@ -7,7 +7,7 @@ import { createStorage } from './core/storage.js';
 import { AudioManager } from './core/audio.js';
 import { MODE, World } from './game/world.js';
 import { ZONE_HINTS, ZONE_NAMES } from './game/zones.js';
-import { REVIVE, SHOP_ITEMS } from './config.js';
+import { REVIVE, SHOP_ITEMS, SKINS } from './config.js';
 import { Renderer } from './render/renderer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -58,6 +58,7 @@ const screenGameover = $('screen-gameover');
 const menuBest = $('menu-best');
 const menuCoins = $('menu-coins');
 const menuRuns = $('menu-runs');
+const menuSkin = $('menu-skin');
 const recordBadge = $('record-badge');
 const overMessage = $('over-message');
 const overScore = $('over-score');
@@ -72,6 +73,7 @@ const btnShop = $('btn-shop');
 const btnShopClose = $('btn-shop-close');
 const shopCoins = $('shop-coins');
 const shopList = $('shop-list');
+const skinList = $('skin-list');
 const shopMsg = $('shop-msg');
 const btnRevive = $('btn-revive');
 const reviveNote = $('revive-note');
@@ -106,6 +108,10 @@ function refreshMeta() {
   menuBest.textContent = state.bestScore.toLocaleString('zh-TW');
   menuCoins.textContent = state.totalCoins.toLocaleString('zh-TW');
   menuRuns.textContent = state.runs.toLocaleString('zh-TW');
+  if (menuSkin) {
+    const wearing = SKINS.find((sk) => sk.id === state.skin) || SKINS[0];
+    menuSkin.textContent = wearing.name;
+  }
   hudBest.textContent = state.bestScore.toLocaleString('zh-TW');
   btnMute.textContent = state.muted ? '♪ 關' : '♪ 開';
   btnMuteMenu.textContent = state.muted ? '音效：關' : '音效：開';
@@ -217,12 +223,18 @@ function applyUpgrades() {
     magnetBonus: owned.includes('magnetPlus') ? 3 : 0,
     feverBonus: owned.includes('feverPlus') ? 2 : 0,
   });
+  // 第十一版：套用目前穿著的時裝（只影響外觀，不影響模擬）
+  world.setSkin(storage.getState().skin);
 }
 
 function renderShop(message = '') {
   const state = storage.getState();
   shopCoins.textContent = state.totalCoins.toLocaleString('zh-TW');
   shopList.textContent = '';
+  const upHead = document.createElement('p');
+  upHead.className = 'shop-subhead';
+  upHead.textContent = '永久升級（每項限購一次）';
+  shopList.append(upHead);
   for (const item of SHOP_ITEMS) {
     const owned = state.upgrades.includes(item.id);
     const affordable = state.totalCoins >= item.price;
@@ -253,7 +265,86 @@ function renderShop(message = '') {
     row.append(info, buy);
     shopList.append(row);
   }
+  // 第十一版：角色時裝（只改外觀，不影響能力或公平性）
+  if (skinList) {
+    skinList.textContent = '';
+    const head = document.createElement('p');
+    head.className = 'shop-subhead';
+    head.textContent = '角色時裝（只改外觀，不影響能力）';
+    skinList.append(head);
+    for (const sk of SKINS) {
+      const equipped = state.skin === sk.id;
+      const owned = sk.id === 'default' || state.skins.includes(sk.id);
+      const affordable = state.totalCoins >= sk.price;
+      const row = document.createElement('div');
+      row.className = `shop-item skin-item${equipped ? ' owned' : ''}`;
+      const swatch = document.createElement('span');
+      swatch.className = 'skin-swatch';
+      swatch.style.background = `linear-gradient(135deg, ${sk.palette.suit[0]}, ${sk.palette.suit[1]} 52%, ${sk.palette.suit[2]})`;
+      swatch.style.borderColor = sk.palette.scarf;
+      swatch.title = sk.name;
+      const info = document.createElement('div');
+      info.className = 'shop-item-info';
+      const name = document.createElement('strong');
+      name.textContent = equipped ? `${sk.name}（使用中）` : sk.name;
+      const desc = document.createElement('span');
+      desc.textContent = sk.id === 'default' ? sk.desc : `${sk.desc}（${sk.price} 金幣）`;
+      info.append(name, desc);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.id = sk.id;
+      if (equipped) {
+        btn.className = 'btn shop-buy btn-ghost';
+        btn.textContent = '使用中';
+        btn.disabled = true;
+      } else if (owned) {
+        btn.className = 'btn shop-buy btn-revive';
+        btn.textContent = '穿上';
+        btn.addEventListener('click', () => equipSkinItem(sk.id));
+      } else {
+        btn.className = `btn shop-buy ${affordable ? 'btn-revive' : 'btn-ghost'}`;
+        btn.textContent = `${sk.price} 金幣`;
+        btn.disabled = !affordable;
+        if (!affordable) btn.title = '金幣不足';
+        btn.addEventListener('click', () => buySkinItem(sk.id));
+      }
+      row.append(swatch, info, btn);
+      skinList.append(row);
+    }
+  }
   shopMsg.textContent = message;
+}
+
+// 第十一版：用金幣兌換時裝（只改外觀；金幣不足、已擁有或非法 id 都不扣款）
+function buySkinItem(id) {
+  const sk = SKINS.find((entry) => entry.id === id);
+  if (!sk) return;
+  audio.unlock();
+  const result = storage.buySkin(id, sk.price);
+  if (result.ok) {
+    audio.play('buy');
+    refreshMeta();
+    renderShop(`已兌換時裝「${sk.name}」！按「穿上」就能換上。`);
+  } else {
+    audio.play('ui');
+    renderShop(result.reason === 'owned' ? '這套時裝已經擁有了。' : '金幣不足，再跑幾局收集金幣吧！');
+  }
+}
+
+function equipSkinItem(id) {
+  const sk = SKINS.find((entry) => entry.id === id);
+  if (!sk) return;
+  audio.unlock();
+  const result = storage.equipSkin(id);
+  if (result.ok) {
+    world.setSkin(result.state.skin);
+    audio.play('ui');
+    refreshMeta();
+    renderShop(`已換上時裝「${sk.name}」！`);
+  } else {
+    audio.play('ui');
+    renderShop('尚未擁有這套時裝。');
+  }
 }
 
 function openShop() {

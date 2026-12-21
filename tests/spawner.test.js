@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BAIT, CEILING_Y, CHEST, COIN, GROUND_Y, OBSTACLE, PLAYER, POWERUP, SPAWN, SPEED, TUNNEL } from '../src/config.js';
+import { BAIT, CEILING_Y, CHEST, COIN, COIN_RAIN, FREE_COINS, GROUND_Y, OBSTACLE, PLAYER, POWERUP, SPAWN, SPEED, TUNNEL } from '../src/config.js';
 import { mulberry32 } from '../src/core/math.js';
 import {
   PATTERNS,
@@ -367,7 +367,7 @@ test('動態障礙生成時會拿到隨機相位，雙沙暴噴柱同相位', ()
   const swings = [];
   let guard = 0;
   // 直接鎖定 geyserRun 圖樣來檢查相位（用 d=1、zone=1 抽樣，直到抽到為止）
-  while (geyserRuns.length < 5 && guard < 4000) {
+  while (geyserRuns.length < 5 && guard < 30000) {
     guard++;
     const before = spawner.spawnedCount;
     const out = spawner.update(1 / 60, 600, 1, { zone: 1, zoneLevel: 1 });
@@ -669,7 +669,7 @@ test('第十版：隨機金幣編隊——同種子可重現、形狀與高度�
   const a = buildFreeCoins(mulberry32(99), 800, 0);
   const b = buildFreeCoins(mulberry32(99), 800, 0);
   assert.deepEqual(a, b, '同一顆種子應產生相同編隊');
-  assert.ok(a.length >= 4 && a.length <= 6, `一般區域每段 4–6 枚，實際 ${a.length}`);
+  assert.ok(a.length >= 3 && a.length <= 5, `一般區域每段 3–5 枚（第十一版減量），實際 ${a.length}`);
   assert.ok(a.every((c) => c.free === true && c.taken === false && c.r === COIN.radius));
   assert.ok(a.every((c) => c.y >= 350 && c.y <= GROUND_Y - 46), '一般區域金幣在可跳躍高度');
   assert.ok(a.every((c, i) => i === 0 || c.x > a[i - 1].x), '金幣由左到右排列');
@@ -682,7 +682,7 @@ test('第十版：隨機金幣編隊——同種子可重現、形狀與高度�
   // 火山區（zone 4）：金幣全部排在安全的天花板車道可跳躍範圍
   for (let seed = 1; seed <= 10; seed++) {
     const v = buildFreeCoins(mulberry32(seed), 800, 4);
-    assert.ok(v.length >= 4 && v.length <= 6);
+    assert.ok(v.length >= 3 && v.length <= 5);
     assert.ok(v.every((c) => c.y >= CEILING_Y + 70 && c.y <= 470), '火山區自由金幣要落在倒立跳躍可及範圍');
   }
   // 不同模式（雷雲區 5）也安全
@@ -724,7 +724,7 @@ test('第十版：Spawner 會生成誘惑金幣、隨機金幣編隊、寶箱與
   const dt = 1 / 120, speed = 640;
   const baitAts = [], freeCoins = [], chests = [], tunnels = [];
   let travel = 0;
-  for (let i = 0; i < 120 * 150; i++) {
+  for (let i = 0; i < 120 * 300; i++) {
     const out = spawner.update(dt, speed, 0.6, { canSpawnPowerup: true, zone: 0, zoneLevel: 1 });
     travel += speed * dt;
     for (const c of out.coins) {
@@ -734,10 +734,10 @@ test('第十版：Spawner 會生成誘惑金幣、隨機金幣編隊、寶箱與
     for (const ch of out.chests) chests.push({ ...ch, travel });
     for (const t of out.tunnels) tunnels.push({ ...t, travel });
   }
-  assert.ok(baitAts.length >= 12, `150 秒內應定期出現誘惑金幣，實際 ${baitAts.length}`);
-  assert.ok(freeCoins.length >= 60, `150 秒內應經常出現隨機金幣編隊，實際 ${freeCoins.length}`);
-  assert.ok(chests.length >= 8, `150 秒內應出現多次寶箱，實際 ${chests.length}`);
-  assert.ok(tunnels.length >= 8, `150 秒內應出現多次地道口，實際 ${tunnels.length}`);
+  assert.ok(baitAts.length >= 25, `300 秒內應定期出現誘惑金幣，實際 ${baitAts.length}`);
+  assert.ok(freeCoins.length >= 300, `300 秒內應經常出現隨機金幣編隊（誘惑金幣以外），實際 ${freeCoins.length}`);
+  assert.ok(chests.length >= 12, `300 秒內應出現多次寶箱，實際 ${chests.length}`);
+  assert.ok(tunnels.length >= 3 && tunnels.length <= 12, `300 秒內地道口約 3–12 次（第十一版大幅降低機率），實際 ${tunnels.length}`);
   for (const ch of chests) {
     assert.equal(ch.w, CHEST.width);
     assert.equal(ch.h, CHEST.height);
@@ -760,22 +760,50 @@ test('第十版：Spawner 會生成誘惑金幣、隨機金幣編隊、寶箱與
   // 火山區：寶箱在天花板側、地道只開天花板地道
   const lava = new Spawner(mulberry32(888));
   let lavaTunnels = 0, lavaChests = 0;
-  for (let i = 0; i < 120 * 120; i++) {
+  for (let i = 0; i < 120 * 300; i++) {
     const out = lava.update(dt, speed, 0.6, { zone: 4, zoneLevel: 4 });
     for (const t of out.tunnels) { lavaTunnels++; assert.equal(t.lane, 'ceiling'); }
     for (const ch of out.chests) { lavaChests++; assert.equal(ch.y, CEILING_Y + CHEST.ceilingRise); }
   }
-  assert.ok(lavaTunnels >= 5 && lavaChests >= 5, `火山區也應出現地道與寶箱（${lavaTunnels}/${lavaChests}）`);
+  assert.ok(lavaTunnels >= 2 && lavaChests >= 10, `火山區也應出現地道與寶箱（${lavaTunnels}/${lavaChests}）`);
   // 雷雲區（天花板帶電）：只開地面地道、寶箱在地面側
   const storm = new Spawner(mulberry32(999));
   let stormTunnels = 0;
-  for (let i = 0; i < 120 * 100; i++) {
+  for (let i = 0; i < 120 * 300; i++) {
     const out = storm.update(dt, speed, 0.6, { zone: 5, zoneLevel: 5 });
     for (const t of out.tunnels) { stormTunnels++; assert.equal(t.lane, 'ground'); }
   }
-  assert.ok(stormTunnels >= 5, `雷雲區也應出現地面地道，實際 ${stormTunnels}`);
+  assert.ok(stormTunnels >= 2, `雷雲區也應出現地面地道，實際 ${stormTunnels}`);
   // 誘惑金幣不會超過 BAIT.respawnMin 間隔、加分是正的
   const bGaps = baitAts.slice(1).map((t, i) => t - baitAts[i]);
   for (const g of bGaps) assert.ok(g >= BAIT.respawnMin - 1, `誘惑金幣間隔 ${g.toFixed(0)} 不可短於 respawnMin`);
 });
 
+test('第十一版：金幣總量與地道機率調低（避免太簡單）', () => {
+  // 地道：機率大幅下降、間隔拉長、長度與金幣／寶箱減少
+  assert.ok(TUNNEL.chance <= 0.25, `地道機率應 ≤ 0.25，實際 ${TUNNEL.chance}`);
+  assert.ok(TUNNEL.respawnMin >= 12000 && TUNNEL.respawnMax >= 18000);
+  assert.ok(TUNNEL.retryMin >= 3000, '沒抽中後的重試間隔也要拉長');
+  assert.ok(TUNNEL.coins <= 44 && TUNNEL.chests === 1, '地道內金幣與寶箱減少');
+  assert.ok(TUNNEL.rideDistance <= 4400, '地道長度縮短');
+  assert.ok(TUNNEL.firstDelay >= 4500);
+  // 自由金幣：不是每段空隙都有，且每段 3–5 枚
+  assert.ok(FREE_COINS.chance <= 0.7 && FREE_COINS.min === 3 && FREE_COINS.max === 5);
+  // 金幣雨：更稀有、持續更短、批量更少
+  assert.ok(COIN_RAIN.respawnMin >= 8500 && COIN_RAIN.duration <= 3 && COIN_RAIN.batchMax <= 2);
+  // 寶箱：金幣 20 → 12、間隔拉長
+  assert.ok(CHEST.coins <= 12 && CHEST.respawnMin >= 6000);
+  // 誘惑金幣：間隔拉長
+  assert.ok(BAIT.respawnMin >= 2400);
+  // 模擬 300 秒：自由金幣編隊只佔空隙的一部分（數量明顯低於每段都給的舊版）
+  const spawner = new Spawner(mulberry32(4242));
+  let freeCount = 0, gaps = 0;
+  for (let i = 0; i < 120 * 300; i++) {
+    const before = spawner.spawnedCount;
+    const out = spawner.update(1 / 120, 640, 0.6, { zone: 0, zoneLevel: 1 });
+    if (spawner.spawnedCount > before) gaps++;
+    for (const c of out.coins) if (c.free) freeCount++;
+  }
+  const perGap = freeCount / gaps;
+  assert.ok(perGap < 3.2, `每個空隙平均自由金幣應明顯低於 3.2 枚（舊版約 5 枚），實際 ${perGap.toFixed(2)}`);
+});

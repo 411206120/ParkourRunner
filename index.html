@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#07051a">
-  <meta name="description" content="霓虹跑酷 NEON RUNNER：以 HTML5 Canvas 製作的霓虹風格無限跑酷遊戲。六區景色（含只能走天花板的熔岩火山、只能待地面的雷電雲海），按 ↑ 上天花板倒立、↓ 落地壓扁、Space 跳躍；鑽進地道騎乘滿滿金幣的寶藏地道、小心紅金色的誘惑金幣、搶接金幣雨與寶箱，挑戰最高分！">
+  <meta name="description" content="霓虹跑酷 NEON RUNNER：以 HTML5 Canvas 製作的霓虹風格無限跑酷遊戲。六區景色（含只能走天花板的熔岩火山、只能待地面的雷電雲海），按 ↑ 上天花板倒立、↓ 落地壓扁、Space 跳躍；小心紅金色的誘惑金幣、搶接金幣雨與寶箱，稀有地道直通滿滿金幣的寶藏地道；金幣商店還能兌換角色時裝，挑戰最高分！">
   <title>霓虹跑酷 NEON RUNNER</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230b0a2a'/%3E%3Cpath d='M18 80 L38 28 L52 60 L64 42 L84 80 Z' fill='%235cf6ff'/%3E%3Ccircle cx='70' cy='24' r='8' fill='%23ff4fd8'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
@@ -58,6 +58,7 @@
               <div class="stat"><span class="stat-label">最高分</span><strong id="menu-best">0</strong></div>
               <div class="stat"><span class="stat-label">持有金幣</span><strong id="menu-coins">0</strong></div>
               <div class="stat"><span class="stat-label">遊玩次數</span><strong id="menu-runs">0</strong></div>
+              <div class="stat"><span class="stat-label">目前時裝</span><strong id="menu-skin">霓虹跑者</strong></div>
             </div>
           </div>
 
@@ -85,7 +86,7 @@
                 <div><strong>音效開關</strong><span>安靜地跑也可以</span></div>
               </li>
             </ul>
-            <p class="howto-note">六區各有專屬障礙與<b>環境陷阱</b>：<b>熔岩火山</b>地面岩漿只能走天花板、<b>雷電雲海</b>天花板帶電只能待地面！連擊 20 → <b>金幣狂熱 ×2</b>、貼身閃過<b>極限閃避 +15</b>、<b>衝刺暴走</b>無敵向前衝、<b>不死鳥之羽</b>擋一次死亡。紅金<b>誘惑金幣</b>加分但常藏在危險旁；跳起來開<b>寶箱</b>、接<b>金幣雨</b>；鑽進發光拱門騎乘滿滿金幣的<b>寶藏地道</b>，出口直達下一片地圖！<b>金幣</b>可買升級或復活！</p>
+            <p class="howto-note">六區各有專屬障礙與<b>環境陷阱</b>：<b>熔岩火山</b>地面岩漿只能走天花板、<b>雷電雲海</b>天花板帶電只能待地面！連擊 20 → <b>金幣狂熱 ×2</b>、貼身閃過<b>極限閃避 +15</b>、<b>衝刺暴走</b>無敵向前衝、<b>不死鳥之羽</b>擋一次死亡。紅金<b>誘惑金幣</b>加分但常藏在危險旁；跳起來開<b>寶箱</b>、接<b>金幣雨</b>；鑽進發光拱門騎乘滿滿金幣的<b>寶藏地道</b>，出口直達下一片地圖！<b>金幣</b>可買升級、換時裝或復活！</p>
             <div class="legend">
               <span><i class="dot dot-ceil"></i>港灣：吊鉤尖刺／擺盪吊鉤／輸送帶（↓ 或 ↑）</span>
               <span><i class="dot dot-spike"></i>沙丘：流沙坑／沙暴噴柱；沙塵暴只能 ↑ 倒立</span>
@@ -108,8 +109,9 @@
         <div class="panel panel-shop">
           <p class="eyebrow">COIN SHOP</p>
           <h2 class="panel-title">金幣商店</h2>
-          <p class="panel-desc">用金幣購買永久升級（每項限購一次）；金幣也能在 GAME OVER 時用來復活。<br>持有金幣：<strong id="shop-coins" class="shop-coins">0</strong></p>
+          <p class="panel-desc">用金幣購買永久升級，或兌換<b>角色時裝</b>（只改外觀、不影響能力）；金幣也能在 GAME OVER 時用來復活。<br>持有金幣：<strong id="shop-coins" class="shop-coins">0</strong></p>
           <div id="shop-list" class="shop-list"></div>
+          <div id="skin-list" class="shop-list skin-list"></div>
           <p id="shop-msg" class="shop-msg" role="status"></p>
           <div class="panel-actions">
             <button id="btn-shop-close" class="btn btn-primary" type="button">返回主選單</button>

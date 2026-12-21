@@ -2,7 +2,7 @@
 // - 六個背景區域（月夜港灣／暮色沙丘／霧之森林／極光雪原／熔岩火山／雷電雲海），每 1,200 公尺切換並平滑淡入。
 // - Renderer 只「讀取」World 的狀態來畫圖，不修改遊戲邏輯。
 
-import { CEILING_Y, GROUND_Y, HAZARD, PLAYER, TUNNEL, VIEW, ZONE } from '../config.js';
+import { CEILING_Y, GROUND_Y, HAZARD, PLAYER, SKINS, TUNNEL, VIEW, ZONE } from '../config.js';
 import { clamp, lerp, mulberry32 } from '../core/math.js';
 import { MODE } from '../game/world.js';
 import { zoneIndexAt, zoneLevelAt } from '../game/zones.js';
@@ -3229,12 +3229,15 @@ export class Renderer {
     ctx.globalAlpha = flicker ? 0.5 : 1;
     ctx.translate(cx, visualY);
     if (rot !== 0) ctx.rotate(rot);
+    // 第十一版：依 world.skin 選用時裝調色盤（只影響外觀）
+    const skin = SKINS.find((sk) => sk.id === world.skin) || SKINS[0];
+    const pal = skin.palette;
     if (flat && lane === 'ground') {
-      this.drawFlatLocal(player, phase);
+      this.drawFlatLocal(player, phase, pal);
     } else {
       ctx.save();
       if (lane === 'ceiling') ctx.scale(1, -1);
-      this.drawRunLocal(player, phase);
+      this.drawRunLocal(player, phase, pal);
       ctx.restore();
     }
     ctx.restore();
@@ -3270,12 +3273,12 @@ export class Renderer {
 
   // 以「腳底在原點、身體往 -y 延伸」的區域座標繪製跑步／跳躍身體。
   // 天花板車道只要先用 ctx.scale(1, -1) 翻轉，就能沿用同一套動作。
-  drawRunLocal(player, phase) {
+  drawRunLocal(player, phase, pal = SKINS[0].palette) {
     const ctx = this.ctx;
     const airborne = !player.onGround;
     const rising = player.lane === 'ceiling' ? player.vy > 60 : player.vy < -60;
-    const limb = '#e8f2f4';
-    const accent = '#e07a9f';
+    const limb = pal.limb;
+    const accent = pal.scarf;
 
     ctx.save();
     ctx.lineCap = 'round';
@@ -3285,7 +3288,7 @@ export class Renderer {
     const wave = Math.sin(phase * 1.15) * 5;
     ctx.save();
     ctx.strokeStyle = accent;
-    ctx.shadowColor = 'rgba(224, 122, 159, 0.6)';
+    ctx.shadowColor = rgba(pal.scarf, 0.6);
     ctx.shadowBlur = 6;
     ctx.lineWidth = 6.5;
     ctx.beginPath();
@@ -3301,7 +3304,7 @@ export class Renderer {
 
     // 後手臂
     const armSwing = airborne ? -0.7 : Math.sin(phase + Math.PI);
-    ctx.strokeStyle = '#a7c6d0';
+    ctx.strokeStyle = pal.limbBack;
     ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.moveTo(0, -47);
@@ -3310,7 +3313,7 @@ export class Renderer {
     ctx.stroke();
 
     // 雙腿
-    ctx.shadowColor = 'rgba(143, 216, 228, 0.45)';
+    ctx.shadowColor = rgba(pal.suit[1], 0.45);
     ctx.shadowBlur = 5;
     if (airborne) {
       const tuck = rising ? 1 : 0.55;
@@ -3321,14 +3324,14 @@ export class Renderer {
       ctx.lineTo(13 * tuck + 2, -15);
       ctx.lineTo(17 * tuck + 2, -4);
       ctx.stroke();
-      ctx.strokeStyle = '#a9ccd6';
+      ctx.strokeStyle = pal.limbBack;
       ctx.beginPath();
       ctx.moveTo(0, -26);
       ctx.lineTo(-13, -19);
       ctx.lineTo(-24 - 4 * tuck, -10 - 3 * tuck);
       ctx.stroke();
     } else {
-      for (const [offset, color] of [[0, '#a9ccd6'], [Math.PI, limb]]) {
+      for (const [offset, color] of [[0, pal.limbBack], [Math.PI, limb]]) {
         const swing = Math.sin(phase + offset);
         ctx.strokeStyle = color;
         ctx.lineWidth = 7;
@@ -3341,27 +3344,27 @@ export class Renderer {
     }
 
     // 身體
-    ctx.shadowColor = 'rgba(114, 207, 221, 0.5)';
+    ctx.shadowColor = rgba(pal.suit[1], 0.5);
     ctx.shadowBlur = 8;
     const suit = ctx.createLinearGradient(0, -56, 0, -24);
-    suit.addColorStop(0, '#b6ebf1');
-    suit.addColorStop(0.45, '#72cfdd');
-    suit.addColorStop(1, '#4a9dbb');
+    suit.addColorStop(0, pal.suit[0]);
+    suit.addColorStop(0.45, pal.suit[1]);
+    suit.addColorStop(1, pal.suit[2]);
     ctx.fillStyle = suit;
     roundRect(ctx, -13, -56, 26, 33, 9);
     ctx.fill();
 
     // 胸前發光條（柔和暖色）
     ctx.shadowBlur = 4;
-    ctx.shadowColor = 'rgba(240, 168, 106, 0.5)';
-    ctx.fillStyle = '#f0a86a';
+    ctx.shadowColor = rgba(pal.stripe, 0.5);
+    ctx.fillStyle = pal.stripe;
     roundRect(ctx, -3, -49, 11, 4, 2);
     ctx.fill();
     roundRect(ctx, -3, -42, 7, 3, 1.5);
     ctx.fill();
 
     // 前手臂
-    ctx.shadowColor = 'rgba(143, 216, 228, 0.45)';
+    ctx.shadowColor = rgba(pal.suit[1], 0.45);
     ctx.shadowBlur = 5;
     ctx.strokeStyle = limb;
     ctx.lineWidth = 6.5;
@@ -3372,19 +3375,19 @@ export class Renderer {
     ctx.stroke();
 
     // 頭
-    ctx.shadowColor = 'rgba(143, 216, 228, 0.45)';
+    ctx.shadowColor = rgba(pal.suit[1], 0.45);
     ctx.shadowBlur = 6;
-    ctx.fillStyle = '#e9f4f6';
+    ctx.fillStyle = pal.head;
     ctx.beginPath();
     ctx.arc(2, -64, 11, 0, TAU);
     ctx.fill();
 
     // 面罩
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#0e1a2a';
+    ctx.fillStyle = pal.visor;
     roundRect(ctx, 3, -69, 12, 8, 4);
     ctx.fill();
-    ctx.fillStyle = '#8fd8e4';
+    ctx.fillStyle = pal.eye;
     roundRect(ctx, 6, -67, 6, 2.5, 1.2);
     ctx.fill();
 
@@ -3392,10 +3395,10 @@ export class Renderer {
   }
 
   // 壓扁姿態：只有約 30px 高的扁扁跑者（可穿過離地 58px 的障礙）
-  drawFlatLocal(player, phase) {
+  drawFlatLocal(player, phase, pal = SKINS[0].palette) {
     const ctx = this.ctx;
-    const limb = '#e8f2f4';
-    const accent = '#e07a9f';
+    const limb = pal.limb;
+    const accent = pal.scarf;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -3403,7 +3406,7 @@ export class Renderer {
     // 圍巾（拖在後面）
     const wave = Math.sin(phase * 1.2) * 3;
     ctx.strokeStyle = accent;
-    ctx.shadowColor = 'rgba(224, 122, 159, 0.55)';
+    ctx.shadowColor = rgba(pal.scarf, 0.55);
     ctx.shadowBlur = 5;
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -3414,7 +3417,7 @@ export class Renderer {
     // 小短腿（快速擺動）
     const kick = Math.sin(phase) * 3;
     ctx.strokeStyle = limb;
-    ctx.shadowColor = 'rgba(143, 216, 228, 0.4)';
+    ctx.shadowColor = rgba(pal.suit[1], 0.4);
     ctx.shadowBlur = 4;
     ctx.lineWidth = 5.5;
     ctx.beginPath();
@@ -3427,34 +3430,34 @@ export class Renderer {
     ctx.stroke();
 
     // 被壓扁的身體
-    ctx.shadowColor = 'rgba(114, 207, 221, 0.45)';
+    ctx.shadowColor = rgba(pal.suit[1], 0.45);
     ctx.shadowBlur = 6;
     const suit = ctx.createLinearGradient(0, -26, 0, -4);
-    suit.addColorStop(0, '#b6ebf1');
-    suit.addColorStop(0.55, '#72cfdd');
-    suit.addColorStop(1, '#4a9dbb');
+    suit.addColorStop(0, pal.suit[0]);
+    suit.addColorStop(0.55, pal.suit[1]);
+    suit.addColorStop(1, pal.suit[2]);
     ctx.fillStyle = suit;
     roundRect(ctx, -22, -26, 42, 20, 9);
     ctx.fill();
 
     // 胸前暖色條
     ctx.shadowBlur = 3;
-    ctx.fillStyle = '#f0a86a';
+    ctx.fillStyle = pal.stripe;
     roundRect(ctx, 0, -19, 9, 3.5, 1.7);
     ctx.fill();
 
     // 被壓扁的頭
-    ctx.shadowColor = 'rgba(143, 216, 228, 0.4)';
+    ctx.shadowColor = rgba(pal.suit[1], 0.4);
     ctx.shadowBlur = 5;
-    ctx.fillStyle = '#e9f4f6';
+    ctx.fillStyle = pal.head;
     ctx.beginPath();
     ctx.ellipse(24, -14, 12, 8.5, 0, 0, TAU);
     ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#0e1a2a';
+    ctx.fillStyle = pal.visor;
     roundRect(ctx, 27, -17, 9.5, 5.5, 2.6);
     ctx.fill();
-    ctx.fillStyle = '#8fd8e4';
+    ctx.fillStyle = pal.eye;
     roundRect(ctx, 30, -15.6, 4.6, 2.2, 1.1);
     ctx.fill();
 

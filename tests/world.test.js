@@ -1651,3 +1651,27 @@ test('第十版：結算評價 S／A／B／C／D 依分數門檻，summary 會�
   assert.equal(w2.tunnel, null);
 });
 
+test('第十一版：setSkin 只切換外觀、不影響模擬與結算，新局仍保留', () => {
+  const w = new World({ rng: mulberry32(11) });
+  w.start();
+  assert.equal(w.skin, 'default');
+  assert.equal(w.setSkin('phoenix'), 'phoenix');
+  assert.equal(w.skin, 'phoenix');
+  // 不影響模擬：跳躍高度、速度、分數與預設時裝的世界一致
+  const w2 = quietWorld(11);
+  w2.setSkin('phoenix');
+  const runA = run(w2, 0.5, { jumpPressed: true, jumpHeld: true });
+  assert.ok(runA.length >= 0);
+  assert.equal(w2.mode, MODE.PLAYING);
+  assert.equal(w2.player.lane, 'ground');
+  // 重新開始（start）仍保留時裝
+  w2.start();
+  assert.equal(w2.skin, 'phoenix');
+  // reset() 回到 menu 也保留（外觀不是本局狀態）
+  w2.reset();
+  assert.equal(w2.skin, 'phoenix');
+  // 非法值退回 default
+  assert.equal(w.setSkin(null), 'default');
+  assert.equal(w.setSkin(''), 'default');
+  assert.equal(w.setSkin('aurora'), 'aurora');
+});

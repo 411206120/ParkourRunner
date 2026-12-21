@@ -96,21 +96,30 @@ export const COIN = { radius: 13, hitRadius: 12 };
 // 誘惑金幣（bait，紅金色）：刻意放在危險旁的高分金幣。
 // 它仍是一枚金幣（照常算金幣數、連擊與加倍），撿到再額外 +bonus 分。
 export const BAIT = {
-  firstDelay: 1400, // 開局後多少 px 出現第一枚
-  respawnMin: 1900,
-  respawnMax: 3200,
+  firstDelay: 1600, // 開局後多少 px 出現第一枚
+  respawnMin: 2600, // 第十一版：出現頻率降低（金幣總量減少）
+  respawnMax: 4200,
   bonus: 20,
+};
+
+// 第十一版：自由金幣編隊——不再每段空隙都給，只在一部分空隙出現 3–5 枚（原本每段 4–6 枚）
+export const FREE_COINS = {
+  chance: 0.62, // 有多少比例的空隙會補上編隊
+  min: 3,
+  max: 5,
+  stepMin: 42,
+  stepMax: 50,
 };
 
 // 金幣雨：每隔一段距離隨機降下一陣「會掉下來的金幣」。
 export const COIN_RAIN = {
-  firstDelay: 2400,
-  respawnMin: 5400,
-  respawnMax: 9000,
-  duration: 3.6, // 持續秒數
-  spawnEvery: 0.13, // 每隔幾秒掉一批
-  batchMin: 2,
-  batchMax: 3,
+  firstDelay: 3600,
+  respawnMin: 9000, // 第十一版：金幣雨更稀有
+  respawnMax: 14000,
+  duration: 2.6, // 持續秒數（原本 3.6 秒）
+  spawnEvery: 0.18, // 每隔幾秒掉一批（原本 0.13 秒）
+  batchMin: 1,
+  batchMax: 2,
   fallSpeed: 250,
 };
 
@@ -120,11 +129,11 @@ export const CHEST = {
   height: 46,
   rise: 100, // 一般區域：離地 100px（要小跳）
   ceilingRise: 92, // 火山區：從天花板往下 92px（倒立時要跳）
-  coins: 20,
+  coins: 12, // 第十一版：開箱金幣 20 → 12（金幣總量減少）
   bonus: 100,
-  firstDelay: 1900,
-  respawnMin: 4700,
-  respawnMax: 7600,
+  firstDelay: 2400,
+  respawnMin: 6200, // 第十一版：寶箱更稀有
+  respawnMax: 9800,
 };
 
 // 寶藏地道（第十版）：地面／天花板上的發光地道口，進入後騎乘一段「寶藏地道」地圖，
@@ -132,18 +141,46 @@ export const CHEST = {
 export const TUNNEL = {
   width: 132,
   height: 154,
-  firstDelay: 2600, // 開局後多少 px 才可能出現第一個地道口
-  respawnMin: 5200, // 下一個地道口的距離間隔
-  respawnMax: 8200,
-  retryMin: 700, // 這次沒抽中（chance）時，多久後再試
-  retryMax: 1200,
-  chance: 0.72,
-  rideDistance: 4800, // 寶藏地道長度（px，約 6–8 秒）
+  firstDelay: 5000, // 開局後多少 px 才可能出現第一個地道口
+  respawnMin: 14000, // 第十一版：地道口間隔大幅拉長（原本 5,200–8,200px，300 秒剩約 5 次）
+  respawnMax: 22000,
+  retryMin: 3200, // 這次沒抽中（chance）時，多久後再試（原本 700–1,200px）
+  retryMax: 5600,
+  chance: 0.22, // 第十一版：出現機率 0.72 → 0.22（地道不再滿街都是）
+  rideDistance: 4200, // 寶藏地道長度（px，約 6–7 秒）
   exitWarp: 240, // 出口傳送到下一區起點後多少 px
-  coins: 66, // 地道內金幣總數（隨機編隊）
-  chests: 2,
+  coins: 40, // 地道內金幣總數（原本 66 枚）
+  chests: 1, // 地道內寶箱（原本 2 個）
   bonus: 200, // 離開地道時的探索獎勵分
 };
+
+// ====================================================================
+// 第十一版：角色時裝（金幣商店兌換，只改外觀，不影響能力與公平性）
+// ====================================================================
+// palette：suit[上,中,下漸層]、limb 前肢、limbBack 後肢、scarf 圍巾、
+//          stripe 胸前發光條、head 頭盔、visor 面罩、eye 護目鏡。
+export const SKINS = [
+  {
+    id: 'default', name: '霓虹跑者', desc: '經典青藍跑裝＋桃紅圍巾（預設）', price: 0,
+    palette: { suit: ['#b6ebf1', '#72cfdd', '#4a9dbb'], limb: '#e8f2f4', limbBack: '#a7c6d0', scarf: '#e07a9f', stripe: '#f0a86a', head: '#e9f4f6', visor: '#0e1a2a', eye: '#8fd8e4' },
+  },
+  {
+    id: 'phoenix', name: '熾焰鳳凰', desc: '烈焰橘紅跑裝＋金黃圍巾，像不死鳥一樣衝刺', price: 260,
+    palette: { suit: ['#ffe2a6', '#ff9a5c', '#c8422e'], limb: '#fff0d8', limbBack: '#f0b07a', scarf: '#ffd166', stripe: '#fff1c9', head: '#fff3df', visor: '#3a1410', eye: '#ffd166' },
+  },
+  {
+    id: 'aurora', name: '極光精靈', desc: '薄荷極光跑裝＋薰衣草紫圍巾，冷冷地發光', price: 300,
+    palette: { suit: ['#d7fff2', '#74e6c6', '#2b9e9a'], limb: '#e6fff8', limbBack: '#8fd9cc', scarf: '#c3b0ff', stripe: '#eaffff', head: '#f0fffb', visor: '#0d2b2e', eye: '#b8fff0' },
+  },
+  {
+    id: 'midnight', name: '午夜忍者', desc: '深藍夜色跑裝＋霓虹綠圍巾，低調又銳利', price: 340,
+    palette: { suit: ['#5b6bd6', '#2a328a', '#151a4a'], limb: '#aab4ee', limbBack: '#6c77bd', scarf: '#7dffb0', stripe: '#9ff7ff', head: '#c8d2ff', visor: '#070a1f', eye: '#7dffb0' },
+  },
+  {
+    id: 'legend', name: '黃金傳說', desc: '閃耀金黃跑裝＋純白圍巾，傳說跑者的象徵', price: 480,
+    palette: { suit: ['#fff7d1', '#ffd45e', '#c98a1e'], limb: '#fff3cf', limbBack: '#e6bd77', scarf: '#ffffff', stripe: '#fffbe8', head: '#fffbe8', visor: '#3d2a09', eye: '#ffd45e' },
+  },
+];
 
 // 第十版：結算評價（依本局分數）
 export const RANKS = [

@@ -30,6 +30,7 @@ export class World {
     this.spawner = new Spawner(rng);
     // 商店永久升級（由 main.js 依存檔呼叫 setUpgrades；這裡給預設值，不隨每局重置）
     this.upgrades = { startShield: false, magnetBonus: 0, feverBonus: 0 };
+    this.skin = 'default'; // 第十一版：目前穿著的時裝（只影響外觀，不隨每局重置）
     this.setup();
   }
 
@@ -43,6 +44,12 @@ export class World {
       this.upgrades.feverBonus = Math.max(0, Math.min(10, Number(partial.feverBonus) || 0));
     }
     return this.upgrades;
+  }
+
+  // 第十一版：套用時裝（由 main.js 依存檔呼叫；unknown id 由 Renderer 退回預設）
+  setSkin(id) {
+    this.skin = typeof id === 'string' && id ? id : 'default';
+    return this.skin;
   }
 
   setup() {

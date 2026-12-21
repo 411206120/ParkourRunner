@@ -1,4 +1,4 @@
-import { BAIT, CEILING_Y, CHEST, COIN, GROUND_Y, HAZARD, OBSTACLE, POWERUP, SPAWN, TUNNEL } from '../config.js';
+import { BAIT, CEILING_Y, CHEST, COIN, FREE_COINS, GROUND_Y, HAZARD, OBSTACLE, POWERUP, SPAWN, TUNNEL } from '../config.js';
 import { clamp, lerp, randRange } from '../core/math.js';
 
 // ---------- 圖樣小工具 ----------
@@ -690,8 +690,9 @@ export function pickPowerup(rng, zoneLevel = 0, blocked = []) {
 export function buildFreeCoins(rng, startX, zoneIndex) {
   const ceiling = zoneIndex === HAZARD.lavaZone;
   const kind = Math.floor(rng() * 4); // 0 波浪 1 鋸齒 2 斜線 3 小菱形
-  const count = 4 + Math.floor(rng() * 3); // 4–6 枚
-  const step = 44 + rng() * 8;
+  // 第十一版：每段編隊改為 3–5 枚（原本 4–6 枚），且不是每段空隙都會出現
+  const count = FREE_COINS.min + Math.floor(rng() * (FREE_COINS.max - FREE_COINS.min + 1));
+  const step = FREE_COINS.stepMin + rng() * (FREE_COINS.stepMax - FREE_COINS.stepMin);
   const baseY = ceiling ? 236 + rng() * 78 : 446 + rng() * 64;
   const amp = ceiling ? 14 + rng() * 18 : 18 + rng() * 24;
   const phase = rng() * Math.PI * 2;
@@ -821,7 +822,8 @@ export class Spawner {
       this.lastPattern = id;
 
       // 第十版：在空隙中段排定一段隨機金幣編隊（位置與形狀每段都不同）
-      this.pendingFree = this.gapTotal > 460
+      // 第十一版：只有 FREE_COINS.chance 的空隙會補上自由金幣編隊（金幣總量減少）
+      this.pendingFree = this.gapTotal > 460 && this.rng() < FREE_COINS.chance
         ? { triggerGap: this.gap * (0.34 + this.rng() * 0.24), offset: this.rng() * 70 }
         : null;
 

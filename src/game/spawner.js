@@ -1,5 +1,5 @@
-import { CEILING_Y, COIN, GROUND_Y, OBSTACLE, POWERUP, SPAWN } from '../config.js';
-import { lerp, randRange } from '../core/math.js';
+import { BAIT, CEILING_Y, CHEST, COIN, GROUND_Y, HAZARD, OBSTACLE, POWERUP, SPAWN, TUNNEL } from '../config.js';
+import { clamp, lerp, randRange } from '../core/math.js';
 
 // ---------- 圖樣小工具 ----------
 function arcCoins(centerX, offsets, heights) {
@@ -680,6 +680,79 @@ export function pickPowerup(rng, zoneLevel = 0, blocked = []) {
   return ids[ids.length - 1];
 }
 
+// ====================================================================
+// 第十版：隨機金幣編隊、誘惑金幣（bait）、寶箱與地道口
+// ====================================================================
+
+// 在兩個圖樣之間的空隙補上一段「隨機編隊」金幣：形狀、高度與每枚抖動都不一樣。
+// - 一般區域：排在可跳躍的高度（地面起跳／二段跳都吃得到）。
+// - 熔岩火山：排在可倒立跳躍的高度（不引誘玩家踩岩漿）。
+export function buildFreeCoins(rng, startX, zoneIndex) {
+  const ceiling = zoneIndex === HAZARD.lavaZone;
+  const kind = Math.floor(rng() * 4); // 0 波浪 1 鋸齒 2 斜線 3 小菱形
+  const count = 4 + Math.floor(rng() * 3); // 4–6 枚
+  const step = 44 + rng() * 8;
+  const baseY = ceiling ? 236 + rng() * 78 : 446 + rng() * 64;
+  const amp = ceiling ? 14 + rng() * 18 : 18 + rng() * 24;
+  const phase = rng() * Math.PI * 2;
+  const coins = [];
+  for (let i = 0; i < count; i++) {
+    let x = startX + i * step;
+    let y;
+    if (kind === 0) {
+      y = baseY + Math.sin(phase + i * 0.95) * amp;
+    } else if (kind === 1) {
+      y = baseY + (i % 2 === 0 ? -amp : amp);
+    } else if (kind === 2) {
+      y = baseY + (i - (count - 1) / 2) * (amp * 0.42);
+    } else {
+      x += Math.abs(i - (count - 1) / 2) * 9;
+      y = baseY + (i % 2 === 0 ? -amp * 0.8 : amp * 0.8);
+    }
+    y += (rng() - 0.5) * 10; // 每枚額外隨機抖動
+    const lo = ceiling ? CEILING_Y + 70 : 350;
+    const hi = ceiling ? 470 : GROUND_Y - 46;
+    coins.push({ x: Math.round(x), y: Math.round(clamp(y, lo, hi)), r: COIN.radius, taken: false, free: true });
+  }
+  return coins;
+}
+
+// 誘惑金幣：刻意丟在危險旁邊的紅金色高分金幣（+BAIT.bonus 分）。
+// 一半是「技巧餌」——冒險跳過障礙才吃得到；一半是「陷阱餌」——藏在危險裡，
+// 只有衝刺暴走／無敵星（或先破盾的無敵瞬間）才吃得到，貪心就會撞上。
+export function buildBaitCoin(rng, built, zoneIndex) {
+  const obs = built.obstacles || [];
+  if (obs.length === 0) return null;
+  const groundish = (o) => o.type === 'pit' || o.type === 'bog' || o.type === 'gantry' || o.type === 'sandstorm' || o.type === 'icefall' || (o.y !== undefined && o.y + o.h >= GROUND_Y - 2);
+  const ceilish = (o) => o.type === 'ceilingSpike' || o.type === 'ceilingWall' || o.type === 'ceilingPit' || o.type === 'swing';
+  const groundCands = obs.filter(groundish);
+  const ceilCands = obs.filter(ceilish);
+  const ceilingHazard = zoneIndex === HAZARD.lavaZone || (groundCands.length === 0 && ceilCands.length > 0);
+  if (ceilingHazard) {
+    if (ceilCands.length === 0) {
+      // 岩漿區卻只有通用尖刺（在岩漿上）：在安全的天花板車道放一枚位置刁鑽的誘惑金幣
+      return { x: Math.round(SPAWN.x + 90 + rng() * 170), y: Math.round(CEILING_Y + 100 + rng() * 62), r: COIN.radius + 1, taken: false, bait: true };
+    }
+    const o = ceilCands[Math.floor(rng() * ceilCands.length)];
+    const hh = o.type === 'swing' ? 56 : o.type === 'ceilingPit' ? 46 : o.h;
+    const skill = rng() < 0.5;
+    const x = o.x + o.w / 2 + (rng() - 0.5) * o.w * 0.3;
+    const y = skill
+      ? clamp(CEILING_Y + hh + 66 + rng() * 28, CEILING_Y + 70, GROUND_Y - 110)
+      : clamp(CEILING_Y + 24 + rng() * 18, CEILING_Y + 12, CEILING_Y + 60);
+    return { x: Math.round(x), y: Math.round(y), r: COIN.radius + 1, taken: false, bait: true };
+  }
+  if (groundCands.length === 0) return null;
+  const o = groundCands[Math.floor(rng() * groundCands.length)];
+  const top = o.type === 'pit' || o.type === 'bog' ? GROUND_Y : Math.min(o.y, GROUND_Y);
+  const skill = rng() < 0.5;
+  const x = o.x + o.w / 2 + (rng() - 0.5) * o.w * 0.3;
+  const y = skill
+    ? clamp(top - 96 - rng() * 30, 190, GROUND_Y - 80)
+    : clamp(top - 18 - rng() * 10, 150, GROUND_Y - 16);
+  return { x: Math.round(x), y: Math.round(y), r: COIN.radius + 1, taken: false, bait: true };
+}
+
 export class Spawner {
   constructor(rng = Math.random) {
     this.rng = rng;
@@ -690,8 +763,12 @@ export class Spawner {
     this.gap = 300; // 距離下一次生成還剩多少 px 的位移
     this.gapTotal = 520;
     this.powerCooldown = POWERUP.firstDelay;
+    this.chestCooldown = CHEST.firstDelay;
+    this.tunnelCooldown = TUNNEL.firstDelay;
+    this.baitCooldown = BAIT.firstDelay;
     this.spawnedCount = 0;
     this.lastPattern = null;
+    this.pendingFree = null; // 第十版：下一個空隙的隨機金幣編隊
     return this;
   }
 
@@ -707,7 +784,7 @@ export class Spawner {
   //   zone      = 目前背景區域索引（0..5），決定抽哪一區的專屬圖樣
   //   zoneLevel = 已解鎖的區域層級（累計），決定道具池與新道具解鎖
   update(dt, speed, difficulty, options = {}) {
-    const out = { obstacles: [], coins: [], powerups: [] };
+    const out = { obstacles: [], coins: [], powerups: [], chests: [], tunnels: [] };
     const dx = speed * dt;
     if (dx <= 0) return out;
     const zoneIndex = options.zone ?? 0;
@@ -715,6 +792,9 @@ export class Spawner {
 
     this.gap -= dx;
     if (this.powerCooldown > 0) this.powerCooldown -= dx;
+    if (this.chestCooldown > 0) this.chestCooldown -= dx;
+    if (this.tunnelCooldown > 0) this.tunnelCooldown -= dx;
+    if (this.baitCooldown > 0) this.baitCooldown -= dx;
 
     if (this.gap <= 0) {
       // 第一個障礙固定是單一尖刺，讓玩家有暖身時間。
@@ -739,6 +819,58 @@ export class Spawner {
       this.gap += this.gapTotal + extra;
       this.spawnedCount += 1;
       this.lastPattern = id;
+
+      // 第十版：在空隙中段排定一段隨機金幣編隊（位置與形狀每段都不同）
+      this.pendingFree = this.gapTotal > 460
+        ? { triggerGap: this.gap * (0.34 + this.rng() * 0.24), offset: this.rng() * 70 }
+        : null;
+
+      // 第十版：誘惑金幣——放在危險旁的紅金色高分金幣（技巧餌／陷阱餌）
+      if (this.baitCooldown <= 0) {
+        const bait = buildBaitCoin(this.rng, built, zoneIndex);
+        if (bait) {
+          out.coins.push(bait);
+          this.baitCooldown = randRange(this.rng, BAIT.respawnMin, BAIT.respawnMax);
+        } else {
+          this.baitCooldown = 420;
+        }
+      }
+    }
+
+    // 第十版：空隙中段的隨機金幣編隊
+    if (this.pendingFree && this.gap > 0 && this.gap <= this.pendingFree.triggerGap) {
+      out.coins.push(...buildFreeCoins(this.rng, SPAWN.x + 30 + this.pendingFree.offset, zoneIndex));
+      this.pendingFree = null;
+    }
+
+    // 第十版：寶箱（稀有、需要小跳）與地道口（地面地道／天花板地道）——各自錯開在空隙的不同位置
+    if (this.chestCooldown <= 0 && this.gap > 0 && this.gap <= this.gapTotal * 0.36 && this.gap >= this.gapTotal * 0.2) {
+      const ceilingChest = zoneIndex === HAZARD.lavaZone;
+      out.chests.push({
+        x: SPAWN.x + 36,
+        y: ceilingChest ? CEILING_Y + CHEST.ceilingRise : GROUND_Y - CHEST.rise,
+        w: CHEST.width,
+        h: CHEST.height,
+        taken: false,
+      });
+      this.chestCooldown = randRange(this.rng, CHEST.respawnMin, CHEST.respawnMax);
+    }
+    if (this.tunnelCooldown <= 0 && this.gap > 0 && this.gap <= this.gapTotal * 0.7 && this.gap >= this.gapTotal * 0.58) {
+      if (this.rng() < TUNNEL.chance) {
+        // 火山區地面是岩漿 → 只開「天花板地道」；雷雲區天花板帶電 → 只開「地面地道」；其他區域隨機。
+        const lane = zoneIndex === HAZARD.lavaZone ? 'ceiling' : zoneIndex === HAZARD.stormZone ? 'ground' : (this.rng() < 0.5 ? 'ground' : 'ceiling');
+        out.tunnels.push({
+          lane,
+          x: SPAWN.x + 60,
+          y: lane === 'ground' ? GROUND_Y - TUNNEL.height : CEILING_Y,
+          w: TUNNEL.width,
+          h: TUNNEL.height,
+          taken: false,
+        });
+        this.tunnelCooldown = randRange(this.rng, TUNNEL.respawnMin, TUNNEL.respawnMax);
+      } else {
+        this.tunnelCooldown = randRange(this.rng, TUNNEL.retryMin, TUNNEL.retryMax);
+      }
     }
 
     // 道具安排在兩個障礙物中間（約間隔的一半），避免和障礙物重疊。

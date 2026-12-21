@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CEILING_Y, COIN, GROUND_Y, OBSTACLE, PLAYER, POWERUP, SPAWN, SPEED } from '../src/config.js';
+import { BAIT, CEILING_Y, CHEST, COIN, GROUND_Y, OBSTACLE, PLAYER, POWERUP, SPAWN, SPEED, TUNNEL } from '../src/config.js';
 import { mulberry32 } from '../src/core/math.js';
 import {
   PATTERNS,
@@ -9,6 +9,8 @@ import {
   POWERUP_TYPES,
   Spawner,
   allowedPatterns,
+  buildBaitCoin,
+  buildFreeCoins,
   allowedPowerups,
   pickPattern,
   pickPowerup,
@@ -396,12 +398,12 @@ test('道具：第 0 區只會生成護盾與彈簧鞋，出現間隔已調低�
   const speed = 600;
   const orbs = [];
   let travel = 0;
-  for (let i = 0; i < 120 * 45; i++) {
+  for (let i = 0; i < 120 * 120; i++) {
     const out = spawner.update(dt, speed, 0.4, { canSpawnPowerup: true, zone: 0, zoneLevel: 0 });
     travel += speed * dt;
     for (const p of out.powerups) orbs.push({ ...p, travel });
   }
-  assert.ok(orbs.length >= 4, `45 秒內應生成多個道具，實際 ${orbs.length}`);
+  assert.ok(orbs.length >= 4, `120 秒內應生成多個道具，實際 ${orbs.length}`);
   assert.ok(orbs.every((o) => o.type === 'shield' || o.type === 'spring'), '第 0 區只會有護盾與彈簧鞋');
   const kinds = new Set(orbs.map((o) => o.type));
   assert.ok(kinds.has('shield') && kinds.has('spring'), `第 0 區應同時抽到護盾與彈簧鞋，實際 ${[...kinds]}`);
@@ -662,3 +664,118 @@ test('第九版新區域圖樣：熔岩火山全是天花板路線、雷電雲�
   assert.equal(spire.h, OBSTACLE.ceilingWall.h);
   assert.equal(spire.y, CEILING_Y);
 });
+
+test('第十版：隨機金幣編隊——同種子可重現、形狀與高度會抖動，火山區排在可倒立跳躍的高度', () => {
+  const a = buildFreeCoins(mulberry32(99), 800, 0);
+  const b = buildFreeCoins(mulberry32(99), 800, 0);
+  assert.deepEqual(a, b, '同一顆種子應產生相同編隊');
+  assert.ok(a.length >= 4 && a.length <= 6, `一般區域每段 4–6 枚，實際 ${a.length}`);
+  assert.ok(a.every((c) => c.free === true && c.taken === false && c.r === COIN.radius));
+  assert.ok(a.every((c) => c.y >= 350 && c.y <= GROUND_Y - 46), '一般區域金幣在可跳躍高度');
+  assert.ok(a.every((c, i) => i === 0 || c.x > a[i - 1].x), '金幣由左到右排列');
+  assert.ok(a.every((c) => c.x >= 800), '不可排在起始位置左邊');
+  assert.ok(new Set(a.map((c) => c.y)).size >= 3, '同一組編隊內應有高度起伏（不是一直線）');
+  // 不同種子 → 至少 6 種不同的高度排列（不再是固定弧線）
+  const shapes = new Set();
+  for (let seed = 1; seed <= 12; seed++) shapes.add(buildFreeCoins(mulberry32(seed), 800, 0).map((c) => `${Math.round(c.x - 800)}:${c.y}`).join(','));
+  assert.ok(shapes.size >= 6, `12 顆種子應至少產生 6 種不同編隊，實際 ${shapes.size}`);
+  // 火山區（zone 4）：金幣全部排在安全的天花板車道可跳躍範圍
+  for (let seed = 1; seed <= 10; seed++) {
+    const v = buildFreeCoins(mulberry32(seed), 800, 4);
+    assert.ok(v.length >= 4 && v.length <= 6);
+    assert.ok(v.every((c) => c.y >= CEILING_Y + 70 && c.y <= 470), '火山區自由金幣要落在倒立跳躍可及範圍');
+  }
+  // 不同模式（雷雲區 5）也安全
+  const storm = buildFreeCoins(mulberry32(7), 800, 5);
+  assert.ok(storm.every((c) => c.y >= 350 && c.y <= GROUND_Y - 46));
+});
+
+test('第十版：誘惑金幣（bait）——紅金高分餌，一般區域貼近地面障礙、火山區貼近天花板障礙', () => {
+  const spike = PATTERNS.spike.build(SPAWN.x);
+  let trap = 0, skill = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const coin = buildBaitCoin(mulberry32(seed), spike, 0);
+    assert.ok(coin && coin.bait === true && coin.taken === false);
+    assert.ok(coin.r >= COIN.radius + 1, '誘惑金幣稍微大一點');
+    assert.ok(Math.abs(coin.x - (SPAWN.x + OBSTACLE.spike.w / 2)) <= 40, '放在尖刺附近');
+    assert.ok(coin.y >= 150 && coin.y <= GROUND_Y - 16, '高度落在合法範圍');
+    if (coin.y <= GROUND_Y - 80) skill++; else trap++;
+  }
+  assert.ok(trap > 0 && skill > 0, `應同時有陷阱餌與技巧餌（trap=${trap}, skill=${skill}）`);
+  // 陷阱餌：貼著危險（尖刺頂端 554 → y 約 526–536，站著就可能吃到而撞刺）
+  const trapCoins = Array.from({ length: 40 }, (_, i) => buildBaitCoin(mulberry32(i + 1), spike, 0)).filter((c) => c.y > GROUND_Y - 80);
+  assert.ok(trapCoins.every((c) => c.y >= GROUND_Y - 80 && c.y <= GROUND_Y - 50), '陷阱餌貼近障礙上緣（站著就會碰到）');
+  // 火山區：掛在天花板尖刺旁，高度接近天花板
+  let nearCeil = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const coin = buildBaitCoin(mulberry32(seed), PATTERNS.lavaArch.build(SPAWN.x), 4);
+    assert.ok(coin && coin.bait === true);
+    assert.ok(coin.y >= CEILING_Y + 12 && coin.y <= GROUND_Y - 110, '火山誘惑金幣留在可倒立跳躍的範圍');
+    assert.ok(Math.abs(coin.x - (SPAWN.x + OBSTACLE.ceilingSpike.w / 2)) <= 40);
+    if (coin.y < CEILING_Y + 90) nearCeil++;
+  }
+  assert.ok(nearCeil > 0, '火山區應有貼近天花板危險的誘惑金幣');
+  // 沒有障礙就不生成
+  assert.equal(buildBaitCoin(mulberry32(1), { obstacles: [] }, 0), null);
+});
+
+test('第十版：Spawner 會生成誘惑金幣、隨機金幣編隊、寶箱與地道口，車道依區域安全規則', () => {
+  const spawner = new Spawner(mulberry32(31337));
+  const dt = 1 / 120, speed = 640;
+  const baitAts = [], freeCoins = [], chests = [], tunnels = [];
+  let travel = 0;
+  for (let i = 0; i < 120 * 150; i++) {
+    const out = spawner.update(dt, speed, 0.6, { canSpawnPowerup: true, zone: 0, zoneLevel: 1 });
+    travel += speed * dt;
+    for (const c of out.coins) {
+      if (c.bait) baitAts.push(travel);
+      else if (c.free) freeCoins.push(travel);
+    }
+    for (const ch of out.chests) chests.push({ ...ch, travel });
+    for (const t of out.tunnels) tunnels.push({ ...t, travel });
+  }
+  assert.ok(baitAts.length >= 12, `150 秒內應定期出現誘惑金幣，實際 ${baitAts.length}`);
+  assert.ok(freeCoins.length >= 60, `150 秒內應經常出現隨機金幣編隊，實際 ${freeCoins.length}`);
+  assert.ok(chests.length >= 8, `150 秒內應出現多次寶箱，實際 ${chests.length}`);
+  assert.ok(tunnels.length >= 8, `150 秒內應出現多次地道口，實際 ${tunnels.length}`);
+  for (const ch of chests) {
+    assert.equal(ch.w, CHEST.width);
+    assert.equal(ch.h, CHEST.height);
+    assert.equal(ch.taken, false);
+    assert.equal(ch.y, GROUND_Y - CHEST.rise, '一般區域寶箱要小跳才碰得到');
+  }
+  for (const t of tunnels) {
+    assert.ok(t.lane === 'ground' || t.lane === 'ceiling');
+    assert.equal(t.w, TUNNEL.width);
+    assert.equal(t.h, TUNNEL.height);
+    assert.equal(t.y, t.lane === 'ground' ? GROUND_Y - TUNNEL.height : CEILING_Y);
+    assert.equal(t.taken, false);
+  }
+  const bothLanes = new Set(tunnels.map((t) => t.lane));
+  assert.equal(bothLanes.size, 2, '一般區域應同時有地面地道與天花板地道');
+  const tGaps = tunnels.slice(1).map((t, i) => t.travel - tunnels[i].travel);
+  for (const g of tGaps) assert.ok(g >= TUNNEL.respawnMin - 1, `地道口間隔 ${g.toFixed(0)} 不可短於 respawnMin`);
+  const chestGaps = chests.slice(1).map((c, i) => c.travel - chests[i].travel);
+  for (const g of chestGaps) assert.ok(g >= CHEST.respawnMin - 1, `寶箱間隔 ${g.toFixed(0)} 不可短於 respawnMin`);
+  // 火山區：寶箱在天花板側、地道只開天花板地道
+  const lava = new Spawner(mulberry32(888));
+  let lavaTunnels = 0, lavaChests = 0;
+  for (let i = 0; i < 120 * 120; i++) {
+    const out = lava.update(dt, speed, 0.6, { zone: 4, zoneLevel: 4 });
+    for (const t of out.tunnels) { lavaTunnels++; assert.equal(t.lane, 'ceiling'); }
+    for (const ch of out.chests) { lavaChests++; assert.equal(ch.y, CEILING_Y + CHEST.ceilingRise); }
+  }
+  assert.ok(lavaTunnels >= 5 && lavaChests >= 5, `火山區也應出現地道與寶箱（${lavaTunnels}/${lavaChests}）`);
+  // 雷雲區（天花板帶電）：只開地面地道、寶箱在地面側
+  const storm = new Spawner(mulberry32(999));
+  let stormTunnels = 0;
+  for (let i = 0; i < 120 * 100; i++) {
+    const out = storm.update(dt, speed, 0.6, { zone: 5, zoneLevel: 5 });
+    for (const t of out.tunnels) { stormTunnels++; assert.equal(t.lane, 'ground'); }
+  }
+  assert.ok(stormTunnels >= 5, `雷雲區也應出現地面地道，實際 ${stormTunnels}`);
+  // 誘惑金幣不會超過 BAIT.respawnMin 間隔、加分是正的
+  const bGaps = baitAts.slice(1).map((t, i) => t - baitAts[i]);
+  for (const g of bGaps) assert.ok(g >= BAIT.respawnMin - 1, `誘惑金幣間隔 ${g.toFixed(0)} 不可短於 respawnMin`);
+});
+

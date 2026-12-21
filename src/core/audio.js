@@ -233,6 +233,44 @@ export class AudioManager {
           this.tone({ freq, dur: 0.24, type: 'triangle', gain: 0.075, delay: 0.1 + i * 0.17 }),
         );
         break;
+      case 'bait':
+        // 第十版：誘惑金幣——帶點危險感的紅金雙音（急促高音＋不協和裝飾）
+        this.tone({ freq: 1174.66, dur: 0.09, type: 'triangle', gain: 0.075 });
+        this.tone({ freq: 1480, dur: 0.1, type: 'triangle', gain: 0.065, delay: 0.07 });
+        this.tone({ freq: 1760, dur: 0.16, type: 'square', gain: 0.022, delay: 0.14 });
+        this.noise({ dur: 0.14, gain: 0.025, freq: 3600, endFreq: 5200, type: 'highpass' });
+        break;
+      case 'coinRain':
+        // 第十版：金幣雨——一連串從天而降的清脆金幣叮咚
+        [1046.5, 1318.51, 1567.98, 2093, 1567.98, 2093, 2637.02].forEach((freq, i) =>
+          this.tone({ freq, dur: 0.11, type: 'sine', gain: 0.05, delay: i * 0.065 }),
+        );
+        this.noise({ dur: 0.5, gain: 0.02, freq: 5000, endFreq: 7000, type: 'highpass' });
+        break;
+      case 'chest':
+        // 第十版：寶箱——木蓋彈開的悶響＋上行大三和弦＋金粉閃光
+        this.tone({ freq: 180, endFreq: 90, dur: 0.12, type: 'sine', gain: 0.07 });
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) =>
+          this.tone({ freq, dur: 0.24, type: 'triangle', gain: 0.065, delay: 0.05 + i * 0.055 }),
+        );
+        this.noise({ dur: 0.3, gain: 0.03, freq: 4200, endFreq: 6800, type: 'highpass' });
+        break;
+      case 'tunnelEnter':
+        // 第十版：進入寶藏地道——往下鑽的滑音＋亮晶晶的上行琶音
+        this.noise({ dur: 0.36, gain: 0.06, freq: 320, endFreq: 1800, type: 'bandpass' });
+        this.tone({ freq: 784, endFreq: 294, dur: 0.28, type: 'sine', gain: 0.055 });
+        [587.33, 783.99, 987.77, 1174.66].forEach((freq, i) =>
+          this.tone({ freq, dur: 0.16, type: 'triangle', gain: 0.05, delay: 0.12 + i * 0.055 }),
+        );
+        break;
+      case 'tunnelExit':
+        // 第十版：地道出口——明亮的上行掃頻＋三和弦
+        this.noise({ dur: 0.34, gain: 0.055, freq: 600, endFreq: 3600, type: 'bandpass' });
+        this.tone({ freq: 330, endFreq: 990, dur: 0.26, type: 'triangle', gain: 0.055 });
+        [659.25, 880, 1318.51].forEach((freq, i) =>
+          this.tone({ freq, dur: 0.22, type: 'triangle', gain: 0.06, delay: 0.1 + i * 0.06 }),
+        );
+        break;
       case 'start':
         [392, 523.25, 659.25, 783.99].forEach((freq, i) =>
           this.tone({ freq, dur: 0.13, type: 'triangle', gain: 0.065, delay: i * 0.07 }),

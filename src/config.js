@@ -89,6 +89,71 @@ export const OBSTACLE = {
 
 export const COIN = { radius: 13, hitRadius: 12 };
 
+// ====================================================================
+// 第十版：金幣進化、寶藏地道與冒險事件
+// ====================================================================
+
+// 誘惑金幣（bait，紅金色）：刻意放在危險旁的高分金幣。
+// 它仍是一枚金幣（照常算金幣數、連擊與加倍），撿到再額外 +bonus 分。
+export const BAIT = {
+  firstDelay: 1400, // 開局後多少 px 出現第一枚
+  respawnMin: 1900,
+  respawnMax: 3200,
+  bonus: 20,
+};
+
+// 金幣雨：每隔一段距離隨機降下一陣「會掉下來的金幣」。
+export const COIN_RAIN = {
+  firstDelay: 2400,
+  respawnMin: 5400,
+  respawnMax: 9000,
+  duration: 3.6, // 持續秒數
+  spawnEvery: 0.13, // 每隔幾秒掉一批
+  batchMin: 2,
+  batchMax: 3,
+  fallSpeed: 250,
+};
+
+// 寶箱：稀有、要跳起來才碰得到；打開一次噴出 20 枚金幣與 +100 分。
+export const CHEST = {
+  width: 56,
+  height: 46,
+  rise: 100, // 一般區域：離地 100px（要小跳）
+  ceilingRise: 92, // 火山區：從天花板往下 92px（倒立時要跳）
+  coins: 20,
+  bonus: 100,
+  firstDelay: 1900,
+  respawnMin: 4700,
+  respawnMax: 7600,
+};
+
+// 寶藏地道（第十版）：地面／天花板上的發光地道口，進入後騎乘一段「寶藏地道」地圖，
+// 裡面沒有致命障礙、只有大量金幣與 2 個寶箱；出口直接把你送到「下一片地圖」的開頭附近。
+export const TUNNEL = {
+  width: 132,
+  height: 154,
+  firstDelay: 2600, // 開局後多少 px 才可能出現第一個地道口
+  respawnMin: 5200, // 下一個地道口的距離間隔
+  respawnMax: 8200,
+  retryMin: 700, // 這次沒抽中（chance）時，多久後再試
+  retryMax: 1200,
+  chance: 0.72,
+  rideDistance: 4800, // 寶藏地道長度（px，約 6–8 秒）
+  exitWarp: 240, // 出口傳送到下一區起點後多少 px
+  coins: 66, // 地道內金幣總數（隨機編隊）
+  chests: 2,
+  bonus: 200, // 離開地道時的探索獎勵分
+};
+
+// 第十版：結算評價（依本局分數）
+export const RANKS = [
+  { letter: 'S', title: '傳說霓虹跑者', min: 15000 },
+  { letter: 'A', title: '霓虹高手', min: 8000 },
+  { letter: 'B', title: '街頭好手', min: 3000 },
+  { letter: 'C', title: '見習跑者', min: 800 },
+  { letter: 'D', title: '暖身中', min: 0 },
+];
+
 // 八種道具（收集型）：護盾、彈簧鞋、磁鐵、時光沙漏、雙倍金幣、衝刺暴走、無敵星、不死鳥之羽
 // 第六版：道具出現頻率調低（約每 3.6–5.6 公里一次，比第五版稀有 2 倍以上），並新增「彈簧鞋」與「雙倍金幣」
 export const POWERUP = {

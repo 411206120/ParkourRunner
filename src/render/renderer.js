@@ -2,7 +2,7 @@
 // - 六個背景區域（月夜港灣／暮色沙丘／霧之森林／極光雪原／熔岩火山／雷電雲海），每 1,200 公尺切換並平滑淡入。
 // - Renderer 只「讀取」World 的狀態來畫圖，不修改遊戲邏輯。
 
-import { CEILING_Y, GROUND_Y, HAZARD, PLAYER, VIEW, ZONE } from '../config.js';
+import { CEILING_Y, GROUND_Y, HAZARD, PLAYER, TUNNEL, VIEW, ZONE } from '../config.js';
 import { clamp, lerp, mulberry32 } from '../core/math.js';
 import { MODE } from '../game/world.js';
 import { zoneIndexAt, zoneLevelAt } from '../game/zones.js';
@@ -272,6 +272,29 @@ export class Renderer {
       x: rng9() * 1700, y: 126 + rng9() * 250, rx: 46 + rng9() * 86, ry: 13 + rng9() * 24,
       speed: 0.04 + rng9() * 0.09, alpha: 0.10 + rng9() * 0.15, layer: rng9() < 0.5 ? 0 : 1,
     }));
+    // ---- 第十版：寶藏地道（金窟地圖）的預先產生幾何 ----
+    const rng10 = mulberry32(10101);
+    const gemColors = ['#ffe08a', '#ffb46b', '#8ff0e0', '#ff9fc4', '#c7b3ff'];
+    this.tunnelCrystals = Array.from({ length: 30 }, () => ({
+      x: rng10() * 1560, y: 150 + rng10() * 400, s: 1.5 + rng10() * 3.4,
+      factor: 0.12 + rng10() * 0.16, color: gemColors[Math.floor(rng10() * gemColors.length)],
+      alpha: 0.35 + rng10() * 0.4, speed: 0.5 + rng10() * 1.4, phase: rng10() * TAU,
+    }));
+    this.tunnelRibs = Array.from({ length: 10 }, (_, i) => ({
+      x: i * 130 + rng10() * 30, rx: 150 + rng10() * 40, ry: 360 + rng10() * 40, w: 5 + rng10() * 6, alpha: rng10(),
+    }));
+    this.tunnelHang = Array.from({ length: 22 }, () => ({
+      x: rng10() * 1400, len: 18 + rng10() * 46, w: 5 + rng10() * 7,
+      color: gemColors[Math.floor(rng10() * gemColors.length)],
+    }));
+    this.tunnelFloor = Array.from({ length: 20 }, () => ({
+      x: rng10() * 1320, len: 12 + rng10() * 30, w: 5 + rng10() * 8,
+      color: gemColors[Math.floor(rng10() * gemColors.length)],
+    }));
+    this.tunnelSparks = Array.from({ length: 34 }, () => ({
+      x: rng10() * 1320, y: 140 + rng10() * 440, r: 0.9 + rng10() * 1.6,
+      vx: (rng10() - 0.5) * 16, speed: 0.4 + rng10() * 1.2, phase: rng10() * TAU,
+    }));
     // 車道切換（上天花板／壓扁）的轉場動畫狀態
     this.poseFeetY = GROUND_Y;
     this.poseTween = null;
@@ -415,6 +438,40 @@ export class Renderer {
           this.flashColor = '#cfd9ff';
           this.shake = Math.max(this.shake, 0.22);
           break;
+        case 'bait':
+          // 第十版：誘惑金幣（紅金色）——火花更紅更亮，飄字標明額外加分
+          this.emit(ev.x ?? cx, ev.y ?? torsoY, 12, { colors: ['#ff9d6a', '#ffd08a', '#ff6a7a', '#fff0d8'], speedMin: 60, speedMax: 230, sizeMin: 1.6, sizeMax: 3.8, life: 0.45, gravity: 120 });
+          this.addFloater(`誘惑金幣 +${ev.bonus ?? 20}`, ev.x ?? cx, (ev.y ?? torsoY) - 26, '#ffb07a', 15, 0.9);
+          break;
+        case 'chest':
+          // 第十版：寶箱打開——金色旋風噴發＋「寶箱 +20」飄字
+          this.emit(ev.x ?? cx, ev.y ?? torsoY, 26, { colors: ['#ffe08a', '#ffc46b', '#fff3d0', '#ff9d5c'], speedMin: 90, speedMax: 330, sizeMin: 2, sizeMax: 4.6, life: 0.65, gravity: 180 });
+          this.addFloater(`寶箱 +${ev.coins ?? 20} 金幣`, ev.x ?? cx, (ev.y ?? torsoY) - 40, '#ffe08a', 18, 1.15);
+          this.flash = Math.max(this.flash, 0.09);
+          this.flashColor = '#ffd88a';
+          break;
+        case 'coinRain':
+          // 第十版：金幣雨來襲
+          this.addFloater('金幣雨來襲！', cx, 200, '#ffe08a', 22, 1.6);
+          this.emit(W * 0.5, 190, 24, { colors: ['#ffe08a', '#fff3c4', '#ffc46b', '#ffffff'], speedMin: 60, speedMax: 300, life: 0.8, gravity: 180 });
+          this.flash = Math.max(this.flash, 0.07);
+          this.flashColor = '#ffe08a';
+          break;
+        case 'tunnelEnter':
+          // 第十版：進入寶藏地道——角色落回地面（地道的地面），暖金粒子與飄字
+          this.poseTween = { fromY: this.poseFeetY, toY: GROUND_Y, t: 0, dur: 0.16 };
+          this.emit(cx, torsoY, 26, { colors: ['#8ff0e0', '#ffe08a', '#fff3d0', '#ffffff'], speedMin: 70, speedMax: 300, life: 0.65, gravity: 60 });
+          this.addFloater('進入寶藏地道！', cx, 236, '#ffe08a', 22, 1.5);
+          this.flash = Math.max(this.flash, 0.10);
+          this.flashColor = '#ffe0a0';
+          break;
+        case 'tunnelExit':
+          this.poseTween = { fromY: this.poseFeetY, toY: GROUND_Y, t: 0, dur: 0.14 };
+          this.emit(cx, torsoY, 22, { colors: ['#ffe08a', '#fff3d0', '#8ff0e0', '#ffffff'], speedMin: 70, speedMax: 300, life: 0.6, gravity: 40 });
+          this.addFloater(`地道探索 +${ev.bonus ?? 200}`, cx, torsoY - 70, '#ffe08a', 20, 1.35);
+          this.flash = Math.max(this.flash, 0.08);
+          this.flashColor = '#ffe0a0';
+          break;
         case 'shield':
           this.emit(ev.x, ev.y, 14, { colors: ['#8fd8c4', '#bce6d8', '#f0faf5'], speedMin: 50, speedMax: 200, life: 0.5, gravity: 40 });
           break;
@@ -504,8 +561,10 @@ export class Renderer {
       ctx.translate((Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp);
     }
 
-    // 背景：轉場時先鋪一層深色底，舊背景淡出後新背景再淡入
-    if (prev >= 0) {
+    // 背景：轉場時先鋪一層深色底，舊背景淡出後新背景再淡入；第十版的地道是獨立的「金窟」地圖
+    if (world.tunnel) {
+      this.drawTunnelScene(world, this.animTime);
+    } else if (prev >= 0) {
       ctx.fillStyle = '#05060e';
       ctx.fillRect(0, 0, W, H);
       if (fadeOld > 0.001) this.drawBackground(prev, scroll, this.animTime, fadeOld);
@@ -514,9 +573,14 @@ export class Renderer {
       this.drawBackground(current, scroll, this.animTime, 1);
     }
 
-    // 只屬於極光雪原的飄雪（轉場時跟著背景淡入淡出）
+    // 只屬於極光雪原的飄雪（轉場時跟著背景淡入淡出）；地道內不下雪
     const snowAlpha = (current === 3 ? fadeNew : 0) + (prev === 3 ? fadeOld : 0);
-    if (snowAlpha > 0.01) this.drawSnowfall(dt, world, snowAlpha);
+    if (!world.tunnel && snowAlpha > 0.01) this.drawSnowfall(dt, world, snowAlpha);
+
+    // 第十版：地道入口（發光拱門）畫在金幣與障礙後面，像場景的一部分
+    if (world.tunnels) {
+      for (const t of world.tunnels) this.drawTunnelGate(t, world);
+    }
 
     // 坑洞與大型環境陷阱（流沙坑、天花板缺口、泥沼、輸送帶、沙塵暴、冰瀑）先畫：
     // 它們是地形的一部分，金幣、角色與其他障礙都疊在它們前面。
@@ -529,6 +593,9 @@ export class Renderer {
     }
     for (const c of world.coins) this.drawCoin(c, world);
     for (const pu of world.powerups) this.drawPowerup(pu, world);
+    if (world.chests) {
+      for (const ch of world.chests) this.drawChest(ch, world);
+    }
     for (const o of world.obstacles) {
       if (!ENV_TRAP_TYPES.has(o.type) && o.type !== 'pit' && o.type !== 'ceilingPit') this.drawObstacle(o, world);
     }
@@ -1277,24 +1344,32 @@ export class Renderer {
   // ============================================================ 物件
   drawCoin(c, world) {
     const ctx = this.ctx;
+    if (c.bait) {
+      this.drawBaitCoin(c, world);
+      return;
+    }
     const t = world.time * 4 + c.x * 0.02;
     const scaleX = 0.35 + 0.65 * Math.abs(Math.cos(t));
     ctx.save();
     ctx.translate(c.x, c.y);
 
-    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
-    glow.addColorStop(0, 'rgba(232, 196, 110, 0.2)');
-    glow.addColorStop(1, 'rgba(232, 196, 110, 0)');
+    // 第十版：不同來源的金幣有不同光澤（金幣雨偏亮白、地道金幣偏暖橙）
+    const rain = c.kind === 'rain';
+    const tunnelCoin = c.kind === 'tunnel';
+    const haloCol = rain ? '255, 244, 200' : tunnelCoin ? '255, 206, 120' : '232, 196, 110';
+    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, rain ? 26 : 22);
+    glow.addColorStop(0, `rgba(${haloCol}, ${rain ? 0.28 : 0.2})`);
+    glow.addColorStop(1, `rgba(${haloCol}, 0)`);
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(0, 0, 22, 0, TAU);
+    ctx.arc(0, 0, rain ? 26 : 22, 0, TAU);
     ctx.fill();
 
     ctx.scale(scaleX, 1);
     const g = ctx.createRadialGradient(-4, -5, 2, 0, 0, c.r);
-    g.addColorStop(0, '#f6e7bb');
-    g.addColorStop(0.55, '#dcb660');
-    g.addColorStop(1, '#a57a36');
+    g.addColorStop(0, rain ? '#fff8de' : tunnelCoin ? '#ffe9b0' : '#f6e7bb');
+    g.addColorStop(0.55, rain ? '#f2d683' : tunnelCoin ? '#eec06a' : '#dcb660');
+    g.addColorStop(1, rain ? '#b58b3f' : '#a57a36');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, c.r, 0, TAU);
@@ -1306,6 +1381,401 @@ export class Renderer {
     ctx.fillStyle = 'rgba(109, 77, 30, 0.35)';
     starPath(ctx, 0, 0, 7, 2.8);
     ctx.fill();
+    if (rain) {
+      // 金幣雨的金幣：加上十字閃光
+      ctx.strokeStyle = 'rgba(255, 252, 235, 0.75)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-c.r - 4, 0); ctx.lineTo(-c.r + 1, 0);
+      ctx.moveTo(c.r - 1, 0); ctx.lineTo(c.r + 4, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 第十版：誘惑金幣（紅金、帶危險虛線圈）——刻意放在危險旁的高分金幣
+  drawBaitCoin(c, world) {
+    const ctx = this.ctx;
+    const t = world.time * 5 + c.x * 0.02;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 0.7);
+    ctx.save();
+    ctx.translate(c.x, c.y);
+
+    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 30 + pulse * 5);
+    glow.addColorStop(0, 'rgba(255, 110, 90, 0.32)');
+    glow.addColorStop(0.55, 'rgba(255, 176, 92, 0.15)');
+    glow.addColorStop(1, 'rgba(255, 176, 92, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 30 + pulse * 5, 0, TAU);
+    ctx.fill();
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 96, 110, ${(0.5 + pulse * 0.3).toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 5]);
+    ctx.lineDashOffset = world.time * 34;
+    ctx.beginPath();
+    ctx.arc(0, 0, 21 + pulse * 2, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+
+    const scaleX = 0.4 + 0.6 * Math.abs(Math.cos(t));
+    ctx.scale(scaleX, 1);
+    const g = ctx.createRadialGradient(-4, -5, 2, 0, 0, c.r + 1);
+    g.addColorStop(0, '#fff0d8');
+    g.addColorStop(0.45, '#ff9d6a');
+    g.addColorStop(1, '#b5343f');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, c.r, 0, TAU);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 225, 180, 0.9)';
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(92, 16, 30, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(6, 0);
+    ctx.lineTo(0, 7);
+    ctx.lineTo(-6, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 第十版：寶箱（金邊木箱，微微上下浮動與柔和光暈）
+  drawChest(ch, world) {
+    const ctx = this.ctx;
+    const bob = Math.sin(world.time * 2.6 + ch.x * 0.01) * 3;
+    ctx.save();
+    ctx.translate(ch.x, ch.y + bob);
+
+    const pulse = 0.6 + 0.4 * Math.sin(world.time * 3.4 + ch.x * 0.02);
+    const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 46);
+    glow.addColorStop(0, `rgba(255, 220, 130, ${(0.20 + pulse * 0.12).toFixed(3)})`);
+    glow.addColorStop(1, 'rgba(255, 220, 130, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 46, 0, TAU);
+    ctx.fill();
+
+    // 箱體
+    roundRect(ctx, -26, -10, 52, 32, 6);
+    const bodyG = ctx.createLinearGradient(0, -10, 0, 22);
+    bodyG.addColorStop(0, '#8a4e2c');
+    bodyG.addColorStop(1, '#4a2517');
+    ctx.fillStyle = bodyG;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 214, 130, 0.85)';
+    ctx.stroke();
+    // 箱蓋
+    roundRect(ctx, -28, -22, 56, 16, 7);
+    const lidG = ctx.createLinearGradient(0, -22, 0, -6);
+    lidG.addColorStop(0, '#b06a3a');
+    lidG.addColorStop(1, '#7a3f22');
+    ctx.fillStyle = lidG;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 224, 150, 0.95)';
+    ctx.stroke();
+    // 金扣
+    ctx.fillStyle = '#ffe08a';
+    roundRect(ctx, -6, -9, 12, 13, 3);
+    ctx.fill();
+    ctx.fillStyle = '#6d3a1e';
+    ctx.beginPath();
+    ctx.arc(0, -2, 2.2, 0, TAU);
+    ctx.fill();
+    // 閃亮十字星
+    const sx = -30 + (world.time * 22 % 60);
+    const tw = 0.4 + 0.6 * Math.abs(Math.sin(world.time * 4 + ch.x));
+    ctx.strokeStyle = `rgba(255, 246, 214, ${(0.55 * tw).toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(sx - 5, -26); ctx.lineTo(sx + 5, -26);
+    ctx.moveTo(sx, -31); ctx.lineTo(sx, -21);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 第十版：地道入口（地面地道／天花板地道）——發光拱門與旋轉漩渦
+  drawTunnelGate(t, world) {
+    const ctx = this.ctx;
+    const cx = t.x + t.w / 2;
+    const ground = t.lane === 'ground';
+    const baseY = ground ? t.y + t.h : t.y;
+    const dir = ground ? -1 : 1; // 從地面往上／從天花板往下長
+    const time = world?.time || 0;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 4 + t.x * 0.01);
+    ctx.save();
+
+    // 外光暈
+    const glow = ctx.createRadialGradient(cx, baseY + dir * t.h * 0.45, 6, cx, baseY + dir * t.h * 0.45, 120);
+    glow.addColorStop(0, `rgba(143, 240, 224, ${(0.17 + pulse * 0.08).toFixed(3)})`);
+    glow.addColorStop(0.55, 'rgba(255, 224, 150, 0.10)');
+    glow.addColorStop(1, 'rgba(255, 224, 150, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, baseY + dir * t.h * 0.45, 120, 0, TAU);
+    ctx.fill();
+
+    // 拱門外框（厚石框＋金邊）
+    const r = t.w / 2;
+    ctx.save();
+    ctx.beginPath();
+    if (ground) {
+      ctx.moveTo(cx - r, baseY);
+      ctx.lineTo(cx - r, baseY - t.h + r);
+      ctx.arc(cx, baseY - t.h + r, r, Math.PI, TAU);
+      ctx.lineTo(cx + r, baseY);
+    } else {
+      ctx.moveTo(cx - r, baseY);
+      ctx.lineTo(cx - r, baseY + t.h - r);
+      ctx.arc(cx, baseY + t.h - r, r, Math.PI, 0, true);
+      ctx.lineTo(cx + r, baseY);
+    }
+    ctx.closePath();
+    const frame = ctx.createLinearGradient(0, ground ? baseY - t.h : baseY, 0, ground ? baseY : baseY + t.h);
+    frame.addColorStop(0, '#12313a');
+    frame.addColorStop(1, '#0d1b26');
+    ctx.fillStyle = frame;
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = `rgba(143, 240, 224, ${(0.6 + pulse * 0.3).toFixed(3)})`;
+    ctx.stroke();
+    ctx.restore();
+
+    // 內部漩渦（發光洞口）
+    const innerR = r - 12;
+    ctx.save();
+    ctx.beginPath();
+    if (ground) {
+      ctx.moveTo(cx - innerR, baseY - 2);
+      ctx.lineTo(cx - innerR, baseY - t.h + r);
+      ctx.arc(cx, baseY - t.h + r, innerR, Math.PI, TAU);
+      ctx.lineTo(cx + innerR, baseY - 2);
+    } else {
+      ctx.moveTo(cx - innerR, baseY + 2);
+      ctx.lineTo(cx - innerR, baseY + t.h - r);
+      ctx.arc(cx, baseY + t.h - r, innerR, Math.PI, 0, true);
+      ctx.lineTo(cx + innerR, baseY + 2);
+    }
+    ctx.closePath();
+    const core = ctx.createRadialGradient(cx, baseY + dir * (t.h - r), 2, cx, baseY + dir * (t.h - r), innerR);
+    core.addColorStop(0, `rgba(255, 246, 210, ${(0.85 + pulse * 0.1).toFixed(3)})`);
+    core.addColorStop(0.4, 'rgba(143, 240, 224, 0.55)');
+    core.addColorStop(1, 'rgba(20, 44, 58, 0.92)');
+    ctx.fillStyle = core;
+    ctx.fill();
+    ctx.clip();
+    // 漩渦線
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath();
+      const phase = time * 3.2 + k * 2.1;
+      const cy = baseY + dir * (t.h * 0.55);
+      for (let a = 0; a <= 12; a++) {
+        const ang = phase + a * 0.55;
+        const rr = (a / 12) * innerR * 0.92;
+        const px = cx + Math.cos(ang) * rr;
+        const py = cy + Math.sin(ang) * rr * 0.8;
+        if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 引導箭頭（往洞口方向）
+    const ax = cx, ay = ground ? t.y - 16 : t.y + t.h + 22;
+    ctx.fillStyle = `rgba(255, 224, 150, ${(0.7 + pulse * 0.3).toFixed(3)})`;
+    ctx.beginPath();
+    if (ground) {
+      ctx.moveTo(ax, ay + 8); ctx.lineTo(ax - 8, ay - 3); ctx.lineTo(ax + 8, ay - 3);
+    } else {
+      ctx.moveTo(ax, ay - 8); ctx.lineTo(ax - 8, ay + 3); ctx.lineTo(ax + 8, ay + 3);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // 標籤
+    ctx.font = 'bold 14px "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = ground ? '地道' : '天花板地道';
+    const ly = ground ? t.y - 36 : t.y + t.h + 44;
+    const tw = ctx.measureText(label).width + 18;
+    roundRect(ctx, cx - tw / 2, ly - 12, tw, 24, 12);
+    ctx.fillStyle = 'rgba(8, 14, 24, 0.78)';
+    ctx.fill();
+    ctx.strokeStyle = `rgba(143, 240, 224, ${(0.55 + pulse * 0.3).toFixed(3)})`;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = '#eafff9';
+    ctx.fillText(label, cx, ly + 1);
+    ctx.restore();
+  }
+
+  // 第十版：寶藏地道——一張獨立的「金窟」地圖：暖色岩洞、水晶、拱肋、金脈地板與出口光門
+  drawTunnelScene(world, time) {
+    const ctx = this.ctx;
+    const tunnel = world.tunnel;
+    const scroll = tunnel ? tunnel.scroll : 0;
+    const remaining = Math.max(0, TUNNEL.rideDistance - scroll);
+
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#150a1a');
+    g.addColorStop(0.45, '#341820');
+    g.addColorStop(0.78, '#5a2c20');
+    g.addColorStop(1, '#28110d');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // 遠處寶石光點
+    for (const cr of this.tunnelCrystals) {
+      const x = ((cr.x - scroll * cr.factor) % 1560 + 1560) % 1560 - 120;
+      const tw = 0.55 + 0.45 * Math.sin(time * cr.speed + cr.phase);
+      const glow = ctx.createRadialGradient(x, cr.y, 1, x, cr.y, cr.s * 5);
+      glow.addColorStop(0, rgba(cr.color, 0.20 * tw));
+      glow.addColorStop(1, rgba(cr.color, 0));
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(x, cr.y, cr.s * 5, 0, TAU); ctx.fill();
+      ctx.save();
+      ctx.translate(x, cr.y);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = rgba(cr.color, 0.30 + cr.alpha * 0.4 * tw);
+      ctx.fillRect(-cr.s, -cr.s, cr.s * 2, cr.s * 2);
+      ctx.restore();
+    }
+
+    // 地道拱肋
+    for (const rib of this.tunnelRibs) {
+      const x = ((rib.x - scroll * 0.55) % 1300 + 1300) % 1300 - 60;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 214, 140, ${(0.07 + rib.alpha * 0.08).toFixed(3)})`;
+      ctx.lineWidth = rib.w;
+      ctx.beginPath();
+      ctx.ellipse(x, GROUND_Y - 30, rib.rx, rib.ry, 0, Math.PI, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 天花板岩層
+    const cg = ctx.createLinearGradient(0, 0, 0, CEILING_Y);
+    cg.addColorStop(0, '#120813');
+    cg.addColorStop(1, '#2a1418');
+    ctx.fillStyle = cg;
+    ctx.fillRect(0, 0, W, CEILING_Y);
+    ctx.fillStyle = 'rgba(255, 205, 130, 0.30)';
+    ctx.fillRect(0, CEILING_Y - 3, W, 3);
+    for (const h of this.tunnelHang) {
+      const x = ((h.x - scroll * 0.8) % 1400 + 1400) % 1400 - 80;
+      ctx.save();
+      ctx.translate(x, CEILING_Y);
+      ctx.fillStyle = rgba(h.color, 0.48);
+      ctx.beginPath();
+      ctx.moveTo(-h.w, 0); ctx.lineTo(0, h.len); ctx.lineTo(h.w, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 地面：金脈石台
+    const fg = ctx.createLinearGradient(0, GROUND_Y, 0, H);
+    fg.addColorStop(0, '#4a2418');
+    fg.addColorStop(0.25, '#2a130d');
+    fg.addColorStop(1, '#120705');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+    ctx.fillStyle = 'rgba(255, 214, 140, 0.38)';
+    ctx.fillRect(0, GROUND_Y, W, 3);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 206, 120, 0.13)';
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 6; k++) {
+      const y0 = GROUND_Y + 20 + k * 18;
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 40) {
+        const yy = y0 + Math.sin((x + scroll * 0.9) * 0.012 + k) * 4;
+        if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+    for (const cr of this.tunnelFloor) {
+      const x = ((cr.x - scroll * 0.95) % 1320 + 1320) % 1320 - 60;
+      ctx.save();
+      ctx.translate(x, GROUND_Y);
+      ctx.fillStyle = rgba(cr.color, 0.55);
+      ctx.beginPath();
+      ctx.moveTo(-cr.w, 0); ctx.lineTo(0, -cr.len); ctx.lineTo(cr.w, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 飄浮金塵
+    for (const sp of this.tunnelSparks) {
+      const x = ((sp.x - scroll * 0.4 + time * sp.vx) % 1320 + 1320) % 1320 - 20;
+      const y = sp.y + Math.sin(time * sp.speed + sp.phase) * 14;
+      const a = 0.22 + 0.34 * (0.5 + 0.5 * Math.sin(time * 2.4 + sp.phase));
+      ctx.fillStyle = `rgba(255, 226, 160, ${a.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, sp.r, 0, TAU);
+      ctx.fill();
+    }
+
+    // 出口光門：快到出口時從右側滑向玩家
+    if (remaining < 1700) {
+      const ex = 260 + remaining * (1020 / 1700);
+      const pulse = 0.6 + 0.4 * Math.sin(time * 5);
+      const eg = ctx.createRadialGradient(ex, GROUND_Y - 120, 4, ex, GROUND_Y - 120, 160);
+      eg.addColorStop(0, `rgba(255, 250, 220, ${(0.5 + 0.25 * pulse).toFixed(3)})`);
+      eg.addColorStop(0.45, 'rgba(255, 224, 150, 0.26)');
+      eg.addColorStop(1, 'rgba(255, 224, 150, 0)');
+      ctx.fillStyle = eg;
+      ctx.fillRect(ex - 170, 180, 340, 460);
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 240, 190, ${(0.6 + 0.3 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(ex, GROUND_Y - 4, 58, 132, 0, Math.PI, TAU);
+      ctx.stroke();
+      ctx.restore();
+      ctx.save();
+      ctx.font = 'bold 20px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255, 244, 214, 0.85)';
+      ctx.fillText('出口 →', ex, GROUND_Y - 158);
+      ctx.restore();
+    }
+
+    // 底部進度條：寶藏地道還剩多遠
+    const barW = 360;
+    const bx = (W - barW) / 2;
+    const by = H - 30;
+    const prog = tunnel ? clamp(scroll / TUNNEL.rideDistance, 0, 1) : 0;
+    ctx.save();
+    roundRect(ctx, bx - 14, by - 20, barW + 28, 34, 17);
+    ctx.fillStyle = 'rgba(10, 7, 14, 0.62)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 214, 140, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    roundRect(ctx, bx, by - 4, barW, 8, 4);
+    ctx.fillStyle = 'rgba(255, 224, 150, 0.16)';
+    ctx.fill();
+    roundRect(ctx, bx, by - 4, Math.max(8, barW * prog), 8, 4);
+    ctx.fillStyle = '#ffe08a';
+    ctx.fill();
+    ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffe9b8';
+    const metersLeft = Math.max(0, Math.ceil(remaining / 10));
+    ctx.fillText(`寶藏地道　剩餘 ${metersLeft} m → 出口`, W / 2, by + 12);
     ctx.restore();
   }
 

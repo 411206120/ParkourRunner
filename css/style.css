@@ -1108,3 +1108,67 @@ kbd {
 }
 
 .zone-toast.danger .zone-toast-label { color: #ffb98a; }
+
+/* ====================================================================
+   第十版：寶藏地道、誘惑金幣、寶箱與結算評價
+   ==================================================================== */
+.buff-tunnel {
+  color: #fff0c4;
+  border-color: rgba(255, 214, 130, 0.9);
+  background: rgba(255, 190, 90, 0.22);
+  box-shadow: 0 0 1.2cqw rgba(255, 200, 110, 0.26);
+}
+
+.dot-tunnel { background: #8ff0e0; color: #8ff0e0; }
+.dot-bait { background: #ff8a6a; color: #ff8a6a; }
+
+.over-grade {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8cqw;
+  width: fit-content;
+  margin: 0.1cqw auto 1.1cqw;
+  padding: 0.3cqw 1.5cqw 0.3cqw 0.7cqw;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.grade-letter {
+  font-size: max(2.3cqw, 22px);
+  font-weight: 900;
+  font-style: italic;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: #ffd27a;
+  text-shadow: 0 0 1.2cqw rgba(255, 210, 122, 0.55);
+}
+
+.grade-copy {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  line-height: 1.15;
+}
+
+.grade-copy small {
+  font-size: max(0.82cqw, 9px);
+  letter-spacing: 0.14em;
+  color: #9aa6cc;
+}
+
+.grade-copy strong {
+  font-size: max(1.28cqw, 12.5px);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #f3f6ff;
+}
+
+.over-grade[data-grade="S"] .grade-letter { color: #ffe66d; text-shadow: 0 0 1.6cqw rgba(255, 230, 109, 0.9); }
+.over-grade[data-grade="S"] { border-color: rgba(255, 230, 109, 0.6); box-shadow: 0 0 1.6cqw rgba(255, 230, 109, 0.2); }
+.over-grade[data-grade="A"] .grade-letter { color: #ff9ad8; text-shadow: 0 0 1.4cqw rgba(255, 154, 216, 0.75); }
+.over-grade[data-grade="A"] { border-color: rgba(255, 154, 216, 0.5); }
+.over-grade[data-grade="B"] .grade-letter { color: #8fe6ff; text-shadow: 0 0 1.4cqw rgba(143, 230, 255, 0.7); }
+.over-grade[data-grade="C"] .grade-letter { color: #b9f0c2; text-shadow: 0 0 1.2cqw rgba(185, 240, 194, 0.55); }
+.over-grade[data-grade="D"] .grade-letter { color: #c7cee0; text-shadow: 0 0 1cqw rgba(199, 206, 224, 0.4); }

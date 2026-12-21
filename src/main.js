@@ -42,6 +42,7 @@ const hudSpring = $('hud-spring');
 const hudDouble = $('hud-double');
 const hudDash = $('hud-dash');
 const hudFeather = $('hud-feather');
+const hudTunnel = $('hud-tunnel');
 const hudFever = $('hud-fever');
 const zoneToast = $('zone-toast');
 const zoneToastName = $('zone-toast-name');
@@ -75,6 +76,9 @@ const shopMsg = $('shop-msg');
 const btnRevive = $('btn-revive');
 const reviveNote = $('revive-note');
 const overWallet = $('over-wallet');
+const overGrade = $('over-grade');
+const gradeLetter = $('grade-letter');
+const gradeTitle = $('grade-title');
 
 // ---------- 狀態 ----------
 let screen = 'menu'; // 'menu' | 'shop' | 'none'（遊玩中）| 'pause' | 'gameover'
@@ -111,7 +115,7 @@ function refreshMeta() {
 function resetHudCache() {
   lastHud = {
     score: -1, distance: -1, coins: -1, shield: null, zone: -1,
-    magnet: -1, star: -1, slow: -1, spring: -1, double: -1, dash: -1, fever: -1, feather: null, best: -1,
+    magnet: -1, star: -1, slow: -1, spring: -1, double: -1, dash: -1, fever: -1, feather: null, tunnel: null, best: -1,
   };
 }
 
@@ -196,6 +200,11 @@ function updateHud() {
   if (feather !== lastHud.feather) {
     hudFeather.classList.toggle('hidden', !feather);
     lastHud.feather = feather;
+  }
+  const tunnel = Boolean(world.tunnel);
+  if (tunnel !== lastHud.tunnel) {
+    hudTunnel.classList.toggle('hidden', !tunnel);
+    lastHud.tunnel = tunnel;
   }
 }
 
@@ -376,11 +385,19 @@ function onGameOver() {
   if (summary.grazes > 0) extraBits.push(`極限閃避 ${summary.grazes} 次`);
   if (summary.fevers > 0) extraBits.push(`金幣狂熱 ${summary.fevers} 次`);
   if (summary.phoenixSaves > 0) extraBits.push(`不死鳥重生 ${summary.phoenixSaves} 次`);
+  if (summary.chestsOpened > 0) extraBits.push(`寶箱 ${summary.chestsOpened} 個`);
+  if (summary.tunnelsDone > 0) extraBits.push(`寶藏地道 ${summary.tunnelsDone} 次`);
+  if (summary.baitCoins > 0) extraBits.push(`誘惑金幣 ${summary.baitCoins} 枚`);
   if (summary.revives > 0) extraBits.push(`已復活 ${summary.revives} 次`);
   overExtra.textContent = extraBits.length
     ? extraBits.join('　·　')
     : '小提示：連續收集金幣每 5 枚加分；連擊 20 觸發金幣狂熱！';
   overWallet.textContent = `持有金幣 ${result.totalCoins.toLocaleString('zh-TW')}（可用於復活或商店）`;
+  // 第十版：本局評價（S／A／B／C／D）
+  const rank = summary.rank || { letter: 'D', title: '暖身中' };
+  if (gradeLetter) gradeLetter.textContent = rank.letter;
+  if (gradeTitle) gradeTitle.textContent = rank.title;
+  if (overGrade) overGrade.dataset.grade = rank.letter;
   updateRevivePanel(summary, result.totalCoins);
   refreshMeta();
   recordCooldown = 0.5;

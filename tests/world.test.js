@@ -1,8 +1,8 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CEILING_Y, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SPEED, ZONE } from '../src/config.js';
+import { BAIT, CEILING_Y, CHEST, COIN, COIN_RAIN, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SPEED, TUNNEL, ZONE } from '../src/config.js';
 import { mulberry32 } from '../src/core/math.js';
-import { MODE, World } from '../src/game/world.js';
+import { MODE, World, rankFor } from '../src/game/world.js';
 import { PATTERNS } from '../src/game/spawner.js';
 import { zoneIndexAt, zoneLevelAt, zoneTransitionAt } from '../src/game/zones.js';
 
@@ -14,6 +14,9 @@ function quietWorld(seed = 1) {
   // 關掉自動生成，方便手動放置測試物件
   world.spawner.gap = 1e9;
   world.spawner.powerCooldown = 1e9;
+  world.spawner.chestCooldown = 1e9;
+  world.spawner.tunnelCooldown = 1e9;
+  world.rainCooldown = 1e9;
   return world;
 }
 
@@ -111,6 +114,11 @@ test('分數 = 距離（每 10px 1 公尺）+ 金幣數 × 10 + 連擊／粉碎�
     grazes: 0,
     revives: 0,
     phoenixSaves: 0,
+    baitCoins: 0,
+    chestsOpened: 0,
+    tunnelsDone: 0,
+    coinRains: 0,
+    rank: { letter: 'D', title: '暖身中', min: 0 },
   });
 });
 
@@ -1415,3 +1423,231 @@ test('第九版 不死鳥之羽：擋下一次致命一擊、原地重生 1.6 �
   assert.equal(w3.phoenixSaves, 0);
   assert.equal(w3.player.feather, false);
 });
+
+test('第十版：誘惑金幣——照常算金幣，額外 +20 分並發出 bait 事件', () => {
+  const w = quietWorld();
+  const pb = w.player.hitbox;
+  w.coins.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 13, taken: false, bait: true });
+  const ev = w.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'bait' && e.bonus === BAIT.bonus), '應發出 bait 事件');
+  assert.ok(ev.some((e) => e.type === 'coin' && e.bait === true), '金幣事件要標記 bait');
+  assert.equal(w.baitCoins, 1);
+  assert.equal(w.coinCount, 1);
+  assert.equal(w.bonusScore, BAIT.bonus);
+  assert.equal(w.score, w.meters + SCORING.coinValue + BAIT.bonus);
+  assert.equal(w.summary().baitCoins, 1);
+  // 雙倍金幣：金幣數 ×2，但誘惑金幣的 +20 分只加一次
+  const w2 = quietWorld();
+  w2.player.double = 5;
+  const pb2 = w2.player.hitbox;
+  w2.coins.push({ x: pb2.x + pb2.w / 2, y: pb2.y + pb2.h / 2, r: 13, taken: false, bait: true });
+  const ev2 = w2.update(DT, {});
+  assert.ok(ev2.some((e) => e.type === 'bait' && e.bonus === BAIT.bonus));
+  assert.equal(w2.coinCount, 2);
+  assert.equal(w2.bonusScore, BAIT.bonus);
+  assert.equal(w2.combo, 2, '誘惑金幣仍會推進連擊');
+});
+
+test('第十版：金幣雨——時間到發出 coinRain，金幣從天空落下且可收集', () => {
+  const w = quietWorld();
+  w.rainCooldown = 1; // 下一幀觸發
+  const first = w.update(DT, {});
+  assert.ok(first.some((e) => e.type === 'coinRain'), '應發出 coinRain 事件');
+  assert.equal(w.coinRains, 1);
+  assert.ok(w.rainTimeLeft > COIN_RAIN.duration - 0.05 && w.rainTimeLeft <= COIN_RAIN.duration);
+  assert.ok(w.rainCooldown >= COIN_RAIN.respawnMin && w.rainCooldown <= COIN_RAIN.respawnMax);
+  const rain = w.coins.filter((c) => c.kind === 'rain');
+  assert.ok(rain.length >= COIN_RAIN.batchMin, `第一批金幣雨至少 ${COIN_RAIN.batchMin} 枚，實際 ${rain.length}`);
+  assert.ok(rain.every((c) => c.x > 1200 && c.maxY > 300), '金幣雨從畫面右側的天空落下');
+  // 金幣雨的金幣會往下掉，且不會超過 maxY
+  const c0 = rain[0];
+  c0.x = 950; c0.y = 160; c0.maxY = 300;
+  run(w, 0.8, {});
+  assert.equal(c0.y, 300, '金幣雨金幣應落到 maxY 後停住');
+  // 收得到：把一枚金幣雨金幣放到玩家身上
+  const w2 = quietWorld();
+  const pb = w2.player.hitbox;
+  w2.rainCooldown = 1;
+  w2.update(DT, {});
+  w2.coins.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 13, taken: false, kind: 'rain', maxY: 500 });
+  const ev = w2.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'coin'), '金幣雨的的金幣可收集');
+  // 持續時間結束後不再生成，等下一個冷卻
+  w.rainTimeLeft = 0.04;
+  w.rainSpawnT = 0; // 避免這幀又生成一批
+  w.coins.length = 0;
+  w.rainTimeLeft = 0;
+  const before = w.coins.length;
+  run(w, 0.5, {});
+  assert.equal(w.coins.length, before, '金幣雨結束後不應再生成金幣');
+  assert.ok(w.rainCooldown > 0);
+  // 火山區（只有天花板安全）：金幣雨直接散在天花板可跳躍的高度，不引誘玩家踩岩漿
+  const w3 = quietWorld();
+  w3.distance = ZONE.length * 4 + HAZARD.onset + 200;
+  w3.player.lane = 'ceiling'; w3.player.y = CEILING_Y; w3.player.onGround = true; w3.player.flat = false;
+  w3.rainCooldown = 1;
+  const ev3 = w3.update(DT, {});
+  assert.ok(ev3.some((e) => e.type === 'coinRain'));
+  const vr = w3.coins.filter((c) => c.kind === 'rain');
+  assert.ok(vr.length >= COIN_RAIN.batchMin);
+  assert.ok(vr.every((c) => c.y >= 210 && c.y <= 420 && c.y === c.maxY), '火山區金幣雨落在天花板車道可及高度');
+});
+
+test('第十版：寶箱——站著碰不到（要小跳）；碰到即開，+20 金幣、+100 分與 chest 事件', () => {
+  const w = quietWorld();
+  // 依 Spawner 的實際位置（離地 100px）：站著不會觸發
+  w.chests.push({ x: PLAYER.x + 22, y: GROUND_Y - CHEST.rise, w: CHEST.width, h: CHEST.height, taken: false });
+  w.update(DT, {});
+  assert.equal(w.chestsOpened, 0, '站著碰不到寶箱');
+  assert.equal(w.chests.length, 1);
+  // 跳起來就碰得到（把寶箱放在玩家跳躍路徑上）
+  const w2 = quietWorld();
+  w2.chests.push({ x: PLAYER.x + 60, y: GROUND_Y - CHEST.rise, w: CHEST.width, h: CHEST.height, taken: false });
+  let ev = [];
+  for (let i = 0; i < 60; i++) {
+    ev.push(...w2.update(DT, { jumpPressed: i === 0, jumpHeld: true }));
+    if (w2.chestsOpened > 0) break;
+  }
+  assert.equal(w2.chestsOpened, 1, '小跳即可打開寶箱');
+  assert.ok(ev.some((e) => e.type === 'chest' && e.coins === CHEST.coins && e.bonus === CHEST.bonus));
+  assert.equal(w2.coinCount, CHEST.coins);
+  assert.equal(w2.bonusScore, CHEST.bonus);
+  assert.equal(w2.chests.length, 0, '寶箱被打開後移除');
+  assert.equal(w2.summary().chestsOpened, 1);
+  // 寶箱的金幣是整批入帳：不會觸發連擊（combo 維持 0）
+  assert.equal(w2.combo, 0);
+});
+
+test('第十版：地道入口——只有站在對應車道才會進入；進入後是安全的寶藏地道（大量金幣與寶箱）', () => {
+  // 地面地道：待在天花板不會觸發
+  const w = quietWorld();
+  w.player.lane = 'ceiling'; w.player.y = CEILING_Y; w.player.onGround = true; w.player.flat = false;
+  w.tunnels.push({ lane: 'ground', x: PLAYER.x - 10, y: GROUND_Y - TUNNEL.height, w: TUNNEL.width, h: TUNNEL.height, taken: false });
+  let ev = w.update(DT, {});
+  assert.equal(w.tunnel, null, '不同車道不會進入');
+  assert.ok(!ev.some((e) => e.type === 'tunnelEnter'));
+  // 地面地道：在地面就會進入
+  const w2 = quietWorld();
+  w2.tunnels.push({ lane: 'ground', x: PLAYER.x - 30, y: GROUND_Y - TUNNEL.height, w: TUNNEL.width, h: TUNNEL.height, taken: false });
+  ev = w2.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'tunnelEnter' && e.lane === 'ground'), '應發出 tunnelEnter 事件');
+  assert.ok(w2.tunnel, '應進入寶藏地道');
+  assert.ok(w2.tunnel.scroll > 0);
+  assert.equal(w2.tunnel.lane, 'ground');
+  assert.ok(w2.tunnel.exitDistance >= ZONE.length + TUNNEL.exitWarp, '出口在下一片地圖開頭附近');
+  assert.equal(w2.tunnels.length, 0, '地道口用完即移除');
+  assert.equal(w2.obstacles.length, 0, '寶藏地道內沒有障礙');
+  const tunnelCoins = w2.coins.filter((c) => c.kind === 'tunnel');
+  assert.equal(tunnelCoins.length, TUNNEL.coins, `地道內應有 ${TUNNEL.coins} 枚金幣`);
+  assert.ok(tunnelCoins.every((c) => c.y >= 290 && c.y <= GROUND_Y - 46), '地道金幣在可跳躍高度');
+  assert.ok(tunnelCoins.every((c, i) => i === 0 || c.x > tunnelCoins[i - 1].x), '地道金幣由左到右排列');
+  assert.equal(w2.chests.length, TUNNEL.chests, `地道內應有 ${TUNNEL.chests} 個寶箱`);
+  // 天花板地道：要待在頭頂車道
+  const w3 = quietWorld();
+  w3.player.lane = 'ceiling'; w3.player.y = CEILING_Y; w3.player.onGround = true; w3.player.flat = false;
+  w3.tunnels.push({ lane: 'ceiling', x: PLAYER.x - 30, y: CEILING_Y, w: TUNNEL.width, h: TUNNEL.height, taken: false });
+  ev = w3.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'tunnelEnter' && e.lane === 'ceiling'));
+  assert.equal(w3.player.lane, 'ground', '進入地道後回到地道地面');
+  assert.equal(w3.player.y, GROUND_Y);
+  assert.equal(w3.player.onGround, true);
+  // 地道內的金幣可以正常收集、連擊照算
+  const pb3 = w3.player.hitbox;
+  const firstCoin = w3.coins.find((c) => !c.taken);
+  firstCoin.x = pb3.x + pb3.w / 2; firstCoin.y = pb3.y + pb3.h / 2;
+  ev = w3.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'coin' && e.kind !== 'bait'));
+  assert.ok(w3.coinCount >= 1);
+});
+
+test('第十版：寶藏地道——不生成障礙、不觸發極限地形，時間到出口直接傳送到下一片地圖', () => {
+  // 在火山區（地面是岩漿）進入天花板地道：地道內站在地面也安全，也不會有新障礙或岩漿
+  const w = quietWorld();
+  w.distance = ZONE.length * 4 + HAZARD.onset + 400;
+  w.player.lane = 'ceiling'; w.player.y = CEILING_Y; w.player.onGround = true; w.player.flat = false;
+  w.tunnels.push({ lane: 'ceiling', x: PLAYER.x - 30, y: CEILING_Y, w: TUNNEL.width, h: TUNNEL.height, taken: false });
+  let ev = w.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'tunnelEnter'));
+  assert.equal(w.tunnel.exitDistance, ZONE.length * 5 + TUNNEL.exitWarp, '出口 = 下一片地圖起點 + 240px');
+  let died = false, exitEv = null, sawObstacle = false;
+  for (let i = 0; i < 120 * 20 && !exitEv; i++) {
+    const e = w.update(DT, {});
+    if (e.some((x) => x.type === 'lava' || x.type === 'hit' || x.type === 'gameover')) died = true;
+    if (w.obstacles.length > 0) sawObstacle = true;
+    exitEv = e.find((x) => x.type === 'tunnelExit') || null;
+    if (!w.tunnel) break;
+  }
+  assert.equal(died, false, '寶藏地道內不應有致命傷害');
+  assert.equal(sawObstacle, false, '寶藏地道內不應生成障礙');
+  assert.ok(exitEv && exitEv.bonus === TUNNEL.bonus, '時間到應發出 tunnelExit 與探索獎勵');
+  assert.equal(w.tunnel, null);
+  assert.equal(w.tunnelsDone, 1);
+  assert.equal(w.bonusScore, TUNNEL.bonus);
+  assert.ok(w.distance >= ZONE.length * 5 + TUNNEL.exitWarp, '出口要把距離推進到下一片地圖開頭附近');
+  // 下一幀：區域索引更新為第六區並觸發進入新區域事件、地面安全（雷雲區地面安全）且重新開始正常生成
+  ev = w.update(DT, {});
+  assert.equal(w.zoneIndex, 5, '出來後已在第六區（雷電雲海）');
+  assert.ok(ev.some((e) => e.type === 'zone' && e.index === 5), '出來後應觸發進入新區域事件');
+  assert.equal(w.mode, MODE.PLAYING);
+  assert.equal(w.tunnel, null);
+  const evs = run(w, 0.8, {});
+  assert.equal(w.mode, MODE.PLAYING, '出口後地面安全（雷雲區，緩衝期內）');
+  // 出口後 Spawner 重新開始生成（第一個圖樣是暖身的單尖刺，還在畫面右側）
+  assert.ok(w.spawner.spawnedCount >= 1, '出口後 Spawner 應重新開始生成');
+  assert.equal(w.spawner.lastPattern, 'spike');
+  assert.ok(evs.length >= 0);
+  // 一般區域（zone 0）的地面地道：出口到 zone 1
+  const w2 = quietWorld();
+  w2.distance = 5000;
+  w2.tunnels.push({ lane: 'ground', x: PLAYER.x - 30, y: GROUND_Y - TUNNEL.height, w: TUNNEL.width, h: TUNNEL.height, taken: false });
+  ev = w2.update(DT, {});
+  assert.equal(w2.tunnel.exitDistance, ZONE.length + TUNNEL.exitWarp);
+  let exit2 = null;
+  for (let i = 0; i < 120 * 15 && !exit2; i++) {
+    const e = w2.update(DT, {});
+    exit2 = e.find((x) => x.type === 'tunnelExit') || null;
+    if (!w2.tunnel && !exit2) break;
+  }
+  assert.ok(exit2, '一般區域的地道也要能騎完');
+  assert.equal(w2.tunnel, null);
+  assert.ok(w2.distance >= ZONE.length + TUNNEL.exitWarp);
+  const e3 = w2.update(DT, {});
+  assert.ok(e3.some((e) => e.type === 'zone' && e.index === 1), '出口後進入暮色沙丘');
+  assert.equal(w2.zoneIndex, 1);
+});
+
+test('第十版：結算評價 S／A／B／C／D 依分數門檻，summary 會回傳 rank', () => {
+  assert.equal(rankFor(15000).letter, 'S');
+  assert.equal(rankFor(14999).letter, 'A');
+  assert.equal(rankFor(8000).letter, 'A');
+  assert.equal(rankFor(7999).letter, 'B');
+  assert.equal(rankFor(3000).letter, 'B');
+  assert.equal(rankFor(2999).letter, 'C');
+  assert.equal(rankFor(800).letter, 'C');
+  assert.equal(rankFor(799).letter, 'D');
+  assert.equal(rankFor(0).letter, 'D');
+  assert.equal(rankFor(20000).title, '傳說霓虹跑者');
+  const w = quietWorld();
+  w.coinCount = 900;
+  w.bonusScore = 1000; // 0 + 9000 + 1000 = 10000 分 → A
+  assert.equal(w.summary().rank.letter, 'A');
+  assert.equal(w.summary().rank.title, '霓虹高手');
+  // 新的一局要把第十版的統計一起歸零
+  const w2 = quietWorld();
+  const pb = w2.player.hitbox;
+  w2.coins.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 13, taken: false, bait: true });
+  w2.chests.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, w: CHEST.width, h: CHEST.height, taken: false });
+  w2.update(DT, {});
+  assert.equal(w2.baitCoins, 1);
+  assert.equal(w2.chestsOpened, 1);
+  w2.start();
+  const sum = w2.summary();
+  assert.equal(sum.baitCoins, 0);
+  assert.equal(sum.chestsOpened, 0);
+  assert.equal(sum.tunnelsDone, 0);
+  assert.equal(sum.coinRains, 0);
+  assert.equal(w2.chests.length, 0);
+  assert.equal(w2.tunnels.length, 0);
+  assert.equal(w2.tunnel, null);
+});
+

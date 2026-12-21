@@ -1,5 +1,5 @@
-import { CEILING_Y, COIN, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SPEED, ZONE } from '../config.js';
-import { aabbOverlap, clamp } from '../core/math.js';
+import { BAIT, CEILING_Y, CHEST, COIN, COIN_RAIN, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, RANKS, REVIVE, SCORING, SPEED, TUNNEL, VIEW, ZONE } from '../config.js';
+import { aabbOverlap, clamp, randRange } from '../core/math.js';
 import { Player } from './player.js';
 import { Spawner } from './spawner.js';
 import { zoneIndexAt, zoneLevelAt } from './zones.js';
@@ -13,6 +13,15 @@ export const MODE = Object.freeze({
 
 const MAX_DT = 1 / 30; // 單幀最大模擬時間，避免切換分頁後瞬間穿牆
 const OFFSCREEN_MARGIN = 90;
+
+// 第十版：依分數給予 S／A／B／C／D 評價
+export function rankFor(score) {
+  for (const r of RANKS) {
+    if (score >= r.min) return { letter: r.letter, title: r.title, min: r.min };
+  }
+  const last = RANKS[RANKS.length - 1];
+  return { letter: last.letter, title: last.title, min: last.min };
+}
 
 // 遊戲世界：純模擬邏輯（不碰 DOM / Canvas / 音效），可完整單元測試。
 export class World {
@@ -42,6 +51,9 @@ export class World {
     this.obstacles = [];
     this.coins = [];
     this.powerups = [];
+    this.chests = []; // 第十版：寶箱
+    this.tunnels = []; // 第十版：地道口（地面地道／天花板地道）
+    this.tunnel = null; // 第十版：正在騎乘的寶藏地道（{ scroll, lane, exitDistance }）
     this.time = 0;
     this.distance = 0;
     this.coinCount = 0;
@@ -60,6 +72,13 @@ export class World {
     this.grazes = 0; // 本局極限閃避次數
     this.revives = 0; // 本局已花金幣復活次數（最多 REVIVE.costs.length 次）
     this.phoenixSaves = 0; // 本局不死鳥之羽自動重生次數
+    this.baitCoins = 0; // 第十版：本局吃到的誘惑金幣數
+    this.chestsOpened = 0; // 第十版：本局打開的寶箱數
+    this.tunnelsDone = 0; // 第十版：本局完成（進出）的寶藏地道次數
+    this.coinRains = 0; // 第十版：本局金幣雨事件次數
+    this.rainCooldown = COIN_RAIN.firstDelay; // 距離下一場金幣雨還剩多少 px
+    this.rainTimeLeft = 0; // 金幣雨剩餘秒數
+    this.rainSpawnT = 0; // 下一批金幣雨金幣的倒數
     this.zoneLevel = 0; // 已解鎖的區域層級（0,1,2,...，用來決定新圖樣與道具）
     this.zoneIndex = 0; // 目前顯示的區域（0..5 循環）
     this.mode = MODE.MENU;
@@ -214,6 +233,97 @@ export class World {
     }
   }
 
+  // 第十版：進入寶藏地道——騎乘一段充滿金幣與寶箱的「另一片地圖」，出口傳送到下一區開頭。
+  _enterTunnel(gate, events) {
+    const startX = VIEW.width + 80 + 150; // 從畫面右側外開始排金幣
+    const items = [];
+    let placed = 0;
+    let cursor = 0;
+    const shapes = ['wave', 'zigzag', 'arc', 'diamond', 'double', 'scatter'];
+    while (placed < TUNNEL.coins) {
+      const n = Math.min(TUNNEL.coins - placed, 6 + Math.floor(this.rng() * 3));
+      const shape = shapes[Math.floor(this.rng() * shapes.length)];
+      const baseY = 392 + this.rng() * 92; // 地面跳躍可及的高度
+      const amp = 18 + this.rng() * 26;
+      const step = 46;
+      for (let i = 0; i < n; i++) {
+        let local = cursor + i * step;
+        let y;
+        if (shape === 'wave') y = baseY + Math.sin(i * 0.9 + placed) * amp;
+        else if (shape === 'zigzag') y = baseY + (i % 2 === 0 ? -amp : amp);
+        else if (shape === 'arc') y = baseY - 36 + Math.sin((i / (n - 1 || 1)) * Math.PI) * 68;
+        else if (shape === 'diamond') { local += Math.abs(i - (n - 1) / 2) * 8; y = baseY + (i % 2 === 0 ? -amp : amp); }
+        else if (shape === 'double') y = baseY + (i % 2 === 0 ? -26 : 22);
+        else { local += (this.rng() - 0.5) * 26; y = baseY + (this.rng() - 0.5) * 120; }
+        items.push({ local, y: clamp(y, 290, GROUND_Y - 46) });
+      }
+      placed += n;
+      cursor += n * step + 110 + this.rng() * 70;
+    }
+    // 把最後一枚金幣壓在「出口前一定會經過玩家」的範圍內
+    const maxLocal = Math.max(...items.map((it) => it.local), 1);
+    const budget = TUNNEL.rideDistance - 1400;
+    const scale = maxLocal > budget ? budget / maxLocal : 1;
+    this.coins = items.map((it) => ({
+      x: Math.round(startX + it.local * scale),
+      y: Math.round(it.y),
+      r: COIN.radius,
+      taken: false,
+      kind: 'tunnel',
+    }));
+    this.obstacles = [];
+    this.powerups = [];
+    this.tunnels = [];
+    this.chests = [];
+    for (let i = 0; i < TUNNEL.chests; i++) {
+      this.chests.push({
+        x: startX + budget * (0.34 + i * 0.32),
+        y: GROUND_Y - 118,
+        w: CHEST.width,
+        h: CHEST.height,
+        taken: false,
+      });
+    }
+    this.tunnel = {
+      scroll: 0,
+      lane: gate.lane,
+      exitDistance: (Math.floor(this.distance / ZONE.length) + 1) * ZONE.length + TUNNEL.exitWarp,
+    };
+    // 地道是一張自己的地圖：把玩家放回地面並重置跳躍狀態
+    this.player.lane = 'ground';
+    this.player.flat = false;
+    this.player.y = GROUND_Y;
+    this.player.vy = 0;
+    this.player.onGround = true;
+    this.player.jumpsUsed = 0;
+    this.player.buffer = 0;
+    events.push({ type: 'tunnelEnter', lane: gate.lane, x: gate.x + gate.w / 2, y: gate.y + gate.h / 2 });
+  }
+
+  // 第十版：離開寶藏地道——把距離推進到下一片地圖的開頭附近，重新開始正常生成。
+  _exitTunnel(events) {
+    const exitDistance = this.tunnel ? this.tunnel.exitDistance : this.distance;
+    if (this.distance < exitDistance) this.distance = exitDistance;
+    this.tunnel = null;
+    this.obstacles = [];
+    this.coins = [];
+    this.powerups = [];
+    this.chests = [];
+    this.tunnels = [];
+    this.player.lane = 'ground';
+    this.player.flat = false;
+    this.player.y = GROUND_Y;
+    this.player.vy = 0;
+    this.player.onGround = true;
+    this.player.jumpsUsed = 0;
+    this.player.buffer = 0;
+    this.spawner.reset();
+    this.rainCooldown = Math.max(this.rainCooldown, 900);
+    this.tunnelsDone += 1;
+    this.bonusScore += TUNNEL.bonus;
+    events.push({ type: 'tunnelExit', bonus: TUNNEL.bonus, x: VIEW.width / 2, y: GROUND_Y - 80 });
+  }
+
   // 一幀模擬。回傳事件物件陣列（給音效 / 粒子 / UI 使用）。
   update(dt, controls = {}) {
     const events = [];
@@ -237,7 +347,7 @@ export class World {
     this.speed = Math.min(SPEED.max, SPEED.base + (SPEED.max - SPEED.base) * speedProgress);
     this.difficulty = clamp(this.distance / DIFFICULTY.rampDistance, 0, 1);
 
-    // 背景區域：每 6000px（600 公尺）進入下一個區域
+    // 背景區域：每 12,000px（1,200 公尺）進入下一個區域（六區循環）
     const prevZone = this.zoneIndex;
     this.zoneLevel = zoneLevelAt(this.distance);
     this.zoneIndex = zoneIndexAt(this.distance, this.zoneLevel);
@@ -254,27 +364,84 @@ export class World {
       o.x -= dx;
       if (o.anchorCx !== undefined) o.anchorCx -= dx;
     }
-    for (const c of this.coins) c.x -= dx;
+    for (const c of this.coins) {
+      c.x -= dx;
+      // 第十版：金幣雨的金幣從天空慢慢掉到可跳躍的高度
+      if (c.kind === 'rain' && c.maxY !== undefined && c.y < c.maxY) {
+        c.y = Math.min(c.maxY, c.y + COIN_RAIN.fallSpeed * dt);
+      }
+    }
     for (const p of this.powerups) p.x -= dx;
+    for (const ch of this.chests) ch.x -= dx;
+    for (const t of this.tunnels) t.x -= dx;
     this._updateObstacles(dt);
 
-    // 3) 生成新圖樣與道具（圖樣看目前背景區域 zoneIndex；道具看累計解鎖層級 zoneLevel）
-    const blocked = [];
-    if (this.player.shield) blocked.push('shield');
-    if (this.player.slow > 0) blocked.push('slow');
-    if (this.player.spring > 0) blocked.push('spring');
-    if (this.player.double > 0) blocked.push('double');
-    if (this.player.dash > 0) blocked.push('dash');
-    if (this.player.feather) blocked.push('feather');
-    const spawned = this.spawner.update(dt, this.effectiveSpeed, this.difficulty, {
-      canSpawnPowerup: this.powerups.length === 0 && this.time > 2,
-      zone: this.zoneIndex,
-      zoneLevel: this.zoneLevel,
-      blockedPowerups: blocked,
-    });
-    this.obstacles.push(...spawned.obstacles);
-    this.coins.push(...spawned.coins);
-    this.powerups.push(...spawned.powerups);
+    const pb = this.player.hitbox;
+
+    // 2.5) 第十版：地道入口——要待在對應車道並穿過發光拱門才會進入寶藏地道
+    if (!this.tunnel && this.player.alive) {
+      for (const t of this.tunnels) {
+        if (t.taken || t.lane !== this.player.lane) continue;
+        const gate = { x: t.x + 10, y: t.y + 8, w: t.w - 20, h: t.h - 16 };
+        if (aabbOverlap(pb, gate)) {
+          this._enterTunnel(t, events);
+          break;
+        }
+      }
+    }
+    const inTunnel = Boolean(this.tunnel);
+
+    // 3) 生成新圖樣與道具（寶藏地道內是安全區：不生成障礙、不觸發極限地形）
+    if (!inTunnel) {
+      const blocked = [];
+      if (this.player.shield) blocked.push('shield');
+      if (this.player.slow > 0) blocked.push('slow');
+      if (this.player.spring > 0) blocked.push('spring');
+      if (this.player.double > 0) blocked.push('double');
+      if (this.player.dash > 0) blocked.push('dash');
+      if (this.player.feather) blocked.push('feather');
+      const spawned = this.spawner.update(dt, this.effectiveSpeed, this.difficulty, {
+        canSpawnPowerup: this.powerups.length === 0 && this.time > 2,
+        zone: this.zoneIndex,
+        zoneLevel: this.zoneLevel,
+        blockedPowerups: blocked,
+      });
+      this.obstacles.push(...spawned.obstacles);
+      this.coins.push(...spawned.coins);
+      this.powerups.push(...spawned.powerups);
+      if (spawned.chests) this.chests.push(...spawned.chests);
+      if (spawned.tunnels) this.tunnels.push(...spawned.tunnels);
+
+      // 3.5) 第十版：金幣雨——每隔一段距離隨機降下一陣會掉下來的金幣
+      this.rainCooldown -= dx;
+      if (this.rainCooldown <= 0) {
+        this.rainTimeLeft = COIN_RAIN.duration;
+        this.rainSpawnT = 0;
+        this.rainCooldown = randRange(this.rng, COIN_RAIN.respawnMin, COIN_RAIN.respawnMax);
+        this.coinRains += 1;
+        events.push({ type: 'coinRain' });
+      }
+      if (this.rainTimeLeft > 0) {
+        this.rainTimeLeft = Math.max(0, this.rainTimeLeft - dt);
+        this.rainSpawnT -= dt;
+        while (this.rainSpawnT <= 0) {
+          this.rainSpawnT += COIN_RAIN.spawnEvery;
+          const n = COIN_RAIN.batchMin + Math.floor(this.rng() * (COIN_RAIN.batchMax - COIN_RAIN.batchMin + 1));
+          const volcano = this.zoneIndex === HAZARD.lavaZone;
+          for (let k = 0; k < n; k++) {
+            const x = VIEW.width + 40 + this.rng() * 300;
+            if (volcano) {
+              const y = 210 + this.rng() * 210; // 火山：金幣直接散在天花板車道可跳躍的高度
+              this.coins.push({ x, y, maxY: y, r: COIN.radius, taken: false, kind: 'rain' });
+            } else {
+              const y = 128 + this.rng() * 90;
+              const maxY = 400 + this.rng() * 140;
+              this.coins.push({ x, y, maxY, r: COIN.radius, taken: false, kind: 'rain' });
+            }
+          }
+        }
+      }
+    }
 
     // 4) 連擊計時：超過 comboWindow 秒沒吃到金幣就歸零
     if (this.comboTimer > 0) {
@@ -286,10 +453,8 @@ export class World {
       }
     }
 
-    const pb = this.player.hitbox;
-
-    // 4.5) 極端地形區危害（岩漿地面／雷電天花板）：無敵星、衝刺暴走、無敵時間內免疫
-    if (this.player.alive) {
+    // 4.5) 極端地形區危害（岩漿地面／雷電天花板）：無敵星、衝刺暴走、無敵時間內免疫；地道內安全
+    if (!inTunnel && this.player.alive) {
       const hazard = this._zoneHazard();
       const immune = this.player.star > 0 || this.player.dash > 0 || this.player.invincible > 0;
       if (hazard && !immune) {
@@ -347,6 +512,19 @@ export class World {
       }
       // 6.5) 極限閃避：擦身而過但沒有真正撞到，每個障礙只獎勵一次
       this._checkGraze(pb, events);
+
+      // 6.6) 第十版：寶箱——打開噴出 20 枚金幣（+200 分）與 +100 分
+      for (const ch of this.chests) {
+        if (ch.taken) continue;
+        const box = { x: ch.x - ch.w / 2, y: ch.y - ch.h / 2, w: ch.w, h: ch.h };
+        if (aabbOverlap(pb, box)) {
+          ch.taken = true;
+          this.chestsOpened += 1;
+          this.coinCount += CHEST.coins;
+          this.bonusScore += CHEST.bonus;
+          events.push({ type: 'chest', x: ch.x, y: ch.y, coins: CHEST.coins, bonus: CHEST.bonus });
+        }
+      }
     }
 
     // 7) 碰撞：金幣（連擊每 5 枚觸發獎勵；雙倍金幣每枚 ×2；金幣狂熱 FEVER 期間再 ×2，可疊加為 ×4）
@@ -364,6 +542,7 @@ export class World {
         const coinEvent = { type: 'coin', x: c.x, y: c.y, combo: this.combo, gain };
         if (this.player.double > 0) coinEvent.doubled = true;
         if (this.fever > 0) coinEvent.fever = true;
+        if (c.bait) coinEvent.bait = true;
         events.push(coinEvent);
         if (this.combo % SCORING.comboStep === 0) {
           const tier = Math.min(SCORING.comboMaxTier, this.combo / SCORING.comboStep);
@@ -377,10 +556,16 @@ export class World {
           this.nextFeverAt = this.combo + FEVER.threshold;
           events.push({ type: 'fever', combo: this.combo });
         }
+        // 第十版：誘惑金幣（紅金色）——照常算金幣，再額外 +BAIT.bonus 分
+        if (c.bait) {
+          this.baitCoins += 1;
+          this.bonusScore += BAIT.bonus;
+          events.push({ type: 'bait', x: c.x, y: c.y, bonus: BAIT.bonus });
+        }
       }
     }
 
-    // 8) 碰撞：道具（護盾／彈簧鞋／磁鐵／時光沙漏／雙倍金幣／無敵星）
+    // 8) 碰撞：道具（護盾／彈簧鞋／磁鐵／時光沙漏／雙倍金幣／衝刺暴走／無敵星／不死鳥之羽）
     for (const p of this.powerups) {
       if (p.taken) continue;
       const box = { x: p.x - p.r, y: p.y - p.r, w: p.r * 2, h: p.r * 2 };
@@ -399,11 +584,19 @@ export class World {
       }
     }
 
+    // 8.5) 第十版：寶藏地道前進與出口——出口直接把你送到下一片地圖的開頭附近
+    if (this.tunnel) {
+      this.tunnel.scroll += dx;
+      if (this.tunnel.scroll >= TUNNEL.rideDistance) this._exitTunnel(events);
+    }
+
     // 9) 清掉畫面外與已被撞碎的物件
     const cutoff = -OFFSCREEN_MARGIN;
     this.obstacles = this.obstacles.filter((o) => !o.dead && o.x + o.w > cutoff);
     this.coins = this.coins.filter((c) => !c.taken && c.x + c.r > cutoff);
     this.powerups = this.powerups.filter((p) => !p.taken && p.x + p.r > cutoff);
+    this.chests = this.chests.filter((ch) => !ch.taken && ch.x + ch.w / 2 > cutoff);
+    this.tunnels = this.tunnels.filter((t) => !t.taken && t.x + t.w > cutoff);
 
     return events;
   }
@@ -443,6 +636,11 @@ export class World {
       grazes: this.grazes,
       revives: this.revives,
       phoenixSaves: this.phoenixSaves,
+      baitCoins: this.baitCoins,
+      chestsOpened: this.chestsOpened,
+      tunnelsDone: this.tunnelsDone,
+      coinRains: this.coinRains,
+      rank: rankFor(this.score),
     };
   }
 }

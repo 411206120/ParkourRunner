@@ -172,6 +172,33 @@ export class AudioManager {
         this.tone({ freq: 1760, dur: 0.16, type: 'triangle', gain: 0.07, delay: 0.07 });
         this.tone({ freq: 2637, dur: 0.12, type: 'sine', gain: 0.03, delay: 0.09 });
         break;
+      case 'feather':
+        // 不死鳥之羽（撿取）：三連上行清亮琶音＋一點羽毛沙沙聲
+        [587.33, 783.99, 1046.5].forEach((freq, i) =>
+          this.tone({ freq, dur: 0.13, type: 'triangle', gain: 0.07, delay: i * 0.055 }),
+        );
+        this.tone({ freq: 1568, dur: 0.18, type: 'sine', gain: 0.03, delay: 0.17 });
+        this.noise({ dur: 0.16, gain: 0.025, freq: 4200, endFreq: 7000, type: 'highpass' });
+        break;
+      case 'phoenix':
+        // 不死鳥重生：火焰掃頻＋上行大調和弦
+        this.noise({ dur: 0.42, gain: 0.06, freq: 320, endFreq: 2800, type: 'bandpass' });
+        [392, 523.25, 659.25, 783.99, 1046.5].forEach((freq, i) =>
+          this.tone({ freq, dur: 0.24, type: 'triangle', gain: 0.07, delay: 0.03 + i * 0.065 }),
+        );
+        this.tone({ freq: 1568, dur: 0.3, type: 'sine', gain: 0.035, delay: 0.34 });
+        break;
+      case 'lava':
+        // 岩漿燙傷：低沉嘶嘶聲＋往下滑的悶響
+        this.noise({ dur: 0.34, gain: 0.095, freq: 1500, endFreq: 260 });
+        this.tone({ freq: 130, endFreq: 52, dur: 0.32, type: 'sawtooth', gain: 0.075 });
+        break;
+      case 'storm':
+        // 雷電觸電：高頻劈啪＋急速下墜的電流聲
+        this.noise({ dur: 0.1, gain: 0.06, freq: 3200, endFreq: 900, type: 'bandpass' });
+        this.tone({ freq: 1400, endFreq: 210, dur: 0.16, type: 'square', gain: 0.045 });
+        this.tone({ freq: 90, endFreq: 55, dur: 0.22, type: 'sawtooth', gain: 0.06, delay: 0.03 });
+        break;
       case 'smash':
         this.noise({ dur: 0.16, gain: 0.09, freq: 1900, endFreq: 320 });
         this.tone({ freq: 230, endFreq: 85, dur: 0.14, type: 'square', gain: 0.055 });

@@ -169,14 +169,14 @@ const CEILING_ARC_HEIGHTS = [240, 225, 220, 225, 240]; // 天花板倒立跳躍�
 const SHARED_ARC_HEIGHTS = [244, 236, 232, 236, 244]; // 地面與天花板跳躍都吃得到的中央弧線
 const WALL_ARC_HEIGHTS = [355, 360, 365, 360, 355]; // 需要二段跳
 
-const ALL_ZONES = [0, 1, 2, 3];
+const ALL_ZONES = [0, 1, 2, 3, 4, 5];
 const OFF5 = [-72, -36, 0, 36, 72];
 const OFF5_WIDE = [-84, -42, 0, 42, 84];
 const OFF5_WIDER = [-104, -52, 0, 52, 104];
 
 // 每種「關卡圖樣」：
-// - zones：會出現在哪些背景區域（0 月夜港灣、1 暮色沙丘、2 霧之森林、3 極光雪原）。
-//   基本尖刺四區通用，其餘障礙都是各區專屬，讓每個背景玩起來不一樣。
+// - zones：會出現在哪些背景區域（0 月夜港灣、1 暮色沙丘、2 霧之森林、3 極光雪原、4 熔岩火山、5 雷電雲海）。
+//   基本尖刺六區通用，其餘障礙都是各區專屬，讓每個背景玩起來不一樣。
 // - minDifficulty：全域難度 d（0..1，3,600 公尺到 1）低於門檻時不會抽到，避免前期太難。
 // - weight(d)：隨著難度 d 改變的抽樣權重。
 export const PATTERNS = {
@@ -492,11 +492,140 @@ export const PATTERNS = {
       };
     },
   },
+
+  // ================= 熔岩火山（第九版）：地面全是岩漿，所有圖樣都只能走天花板完成 =================
+  lavaArch: {
+    label: '火成岩尖刺（倒立時跳開；地面是岩漿）',
+    zones: [4], minDifficulty: 0.06,
+    weight: (d) => 1.4 - 0.2 * d,
+    build(x) {
+      return { obstacles: [ceilingSpike(x)], coins: arcCoins(x + OBSTACLE.ceilingSpike.w / 2, OFF5, CEILING_ARC_HEIGHTS) };
+    },
+  },
+  lavaTwin: {
+    label: '雙火成岩尖刺（倒立時一口氣跳開）',
+    zones: [4], minDifficulty: 0.14,
+    weight: (d) => 0.9 + 0.3 * d,
+    build(x) {
+      return {
+        obstacles: [ceilingSpike(x), ceilingSpike(x + 54)],
+        coins: arcCoins(x + 50, OFF5_WIDE, CEILING_ARC_HEIGHTS),
+      };
+    },
+  },
+  lavaFissure: {
+    label: '天花板熔岩裂縫（倒立跳過，別讓頭頂碰到裂縫）',
+    zones: [4], minDifficulty: 0.2,
+    weight: (d) => 0.8 + 0.5 * d,
+    build(x) {
+      const { w } = OBSTACLE.ceilingPit;
+      return {
+        obstacles: [{ type: 'ceilingPit', x, y: 0, w, h: CEILING_Y }],
+        coins: arcCoins(x + w / 2, OFF5, CEILING_ARC_HEIGHTS),
+      };
+    },
+  },
+  lavaHook: {
+    label: '熔岩擺盪吊鉤（天花板要抓時機跳開；地面是岩漿，不能往下躲）',
+    zones: [4], minDifficulty: 0.24,
+    weight: (d) => 0.9 + 0.8 * d,
+    build(x) {
+      const anchor = x + 100;
+      return {
+        obstacles: [swingObstacle(anchor, 0)],
+        coins: arcCoins(anchor, OFF5, CEILING_ARC_HEIGHTS),
+      };
+    },
+  },
+  lavaSpire: {
+    label: '火山岩柱（倒立二段跳越過 230px 岩柱）',
+    zones: [4], minDifficulty: 0.4,
+    weight: (d) => 0.4 + 1.2 * d,
+    build(x) {
+      const { w, h } = OBSTACLE.ceilingWall;
+      return {
+        obstacles: [{ type: 'ceilingWall', x, y: CEILING_Y, w, h }],
+        coins: arcCoins(x + w / 2, OFF5_WIDE, CEILING_ARC_HEIGHTS),
+      };
+    },
+  },
+  lavaSpikeRun: {
+    label: '三連火成岩尖刺（倒立長跳一口氣越過）',
+    zones: [4], minDifficulty: 0.42,
+    weight: (d) => 0.3 + 1.4 * d,
+    build(x) {
+      return {
+        obstacles: [ceilingSpike(x), ceilingSpike(x + 54), ceilingSpike(x + 108)],
+        coins: arcCoins(x + 77, OFF5_WIDER, CEILING_ARC_HEIGHTS),
+      };
+    },
+  },
+
+  // ================= 雷電雲海（第九版）：天花板帶電，所有圖樣都只能在地面完成（不能按 ↑）=================
+  stormLaser: {
+    label: '高壓電閘（↓ 壓扁鑽過；別按 ↑ 去碰雷雲）',
+    zones: [5], minDifficulty: 0.1,
+    weight: (d) => 1.3 + 0.2 * d,
+    build(x) {
+      const spec = OBSTACLE.laserGate;
+      return {
+        obstacles: [overheadObstacle('laserGate', x, { w: spec.w, h: spec.h, clearance: spec.clearance })],
+        coins: lowCoins(x + spec.w / 2, [-36, -18, 0, 18, 36]),
+      };
+    },
+  },
+  stormPit: {
+    label: '雷坑（跳過；地面是唯一安全車道）',
+    zones: [5], minDifficulty: 0.06,
+    weight: (d) => 1.3 - 0.2 * d,
+    build(x) {
+      const { w } = OBSTACLE.pit;
+      return { obstacles: [pitObstacle(x)], coins: arcCoins(x + w / 2, OFF5, ARC_HEIGHTS) };
+    },
+  },
+  stormGeyser: {
+    label: '蒸氣噴柱（休眠時可通過；噴發時跳過）',
+    zones: [5], minDifficulty: 0.12,
+    weight: (d) => 1.0 + 0.4 * d,
+    build(x) {
+      const spec = OBSTACLE.geyser;
+      return { obstacles: [geyserObstacle(x)], coins: arcCoins(x + spec.w / 2, OFF5, ARC_HEIGHTS) };
+    },
+  },
+  stormTower: {
+    label: '避雷高塔（二段跳越過；按 ↑ 會觸電）',
+    zones: [5], minDifficulty: 0.12,
+    weight: (d) => 0.4 + 1.4 * d,
+    build(x) {
+      const { w } = OBSTACLE.wall;
+      return { obstacles: [wallObstacle(x)], coins: arcCoins(x + w / 2, [-80, -40, 0, 40, 80], WALL_ARC_HEIGHTS) };
+    },
+  },
+  stormLogs: {
+    label: '焦木雙連（一口氣跳過兩根焦木）',
+    zones: [5], minDifficulty: 0.42,
+    weight: (d) => 0.3 + 1.4 * d,
+    build(x) {
+      return {
+        obstacles: [logObstacle(x), logObstacle(x + 114)],
+        coins: arcCoins(x + OBSTACLE.log.w / 2 + 57, OFF5_WIDE, ARC_HEIGHTS),
+      };
+    },
+  },
+  stormVines: {
+    label: '帶電藤蔓（↓ 壓扁穿過；按 ↑ 會觸電）',
+    zones: [5], minDifficulty: 0.08,
+    weight: (d) => 0.9 + 0.4 * d,
+    build(x) {
+      const spec = OBSTACLE.vines;
+      return { obstacles: [overheadObstacle('vines', x, spec)], coins: lowCoins(x + spec.w / 2, [-30, -10, 10, 30]) };
+    },
+  },
 };
 
 export const PATTERN_IDS = Object.keys(PATTERNS);
 
-// 某個背景區域（zone = 0..3）在難度 difficulty 下可以抽到的圖樣
+// 某個背景區域（zone = 0..5）在難度 difficulty 下可以抽到的圖樣
 export function allowedPatterns(difficulty, zone = 0) {
   return PATTERN_IDS.filter((id) => {
     const p = PATTERNS[id];
@@ -518,16 +647,17 @@ export function pickPattern(rng, difficulty, zone = 0) {
   return ids[ids.length - 1];
 }
 
-// ---------- 七種道具 ----------
-// 第 0 區（zoneLevel 0）先開放護盾與彈簧鞋；1,200 公尺起加入磁鐵、時光沙漏、雙倍金幣、衝刺暴走；2,400 公尺起加入無敵星。
+// ---------- 八種道具 ----------
+// 第 0 區（zoneLevel 0）先開放護盾與彈簧鞋；1,200 公尺起加入磁鐵、時光沙漏、雙倍金幣、衝刺暴走；2,400 公尺起加入無敵星與不死鳥之羽。
 export const POWERUP_TYPES = {
-  shield: { label: '護盾', minZone: 0, weight: 0.28 },
-  spring: { label: '彈簧鞋', minZone: 0, weight: 0.18 },
-  magnet: { label: '磁鐵', minZone: 1, weight: 0.16 },
-  slow: { label: '時光沙漏', minZone: 1, weight: 0.09 },
-  double: { label: '雙倍金幣', minZone: 1, weight: 0.11 },
+  shield: { label: '護盾', minZone: 0, weight: 0.25 },
+  spring: { label: '彈簧鞋', minZone: 0, weight: 0.17 },
+  magnet: { label: '磁鐵', minZone: 1, weight: 0.15 },
+  slow: { label: '時光沙漏', minZone: 1, weight: 0.08 },
+  double: { label: '雙倍金幣', minZone: 1, weight: 0.10 },
   dash: { label: '衝刺暴走', minZone: 1, weight: 0.10 },
   star: { label: '無敵星', minZone: 2, weight: 0.08 },
+  feather: { label: '不死鳥之羽', minZone: 2, weight: 0.07 },
 };
 
 export const POWERUP_IDS = Object.keys(POWERUP_TYPES);
@@ -574,7 +704,7 @@ export class Spawner {
 
   // 回傳本幀新生成的物件（座標已是世界座標）。由 World 加入場景。
   // options：{ canSpawnPowerup, zone, zoneLevel, blockedPowerups }
-  //   zone      = 目前背景區域索引（0..3），決定抽哪一區的專屬圖樣
+  //   zone      = 目前背景區域索引（0..5），決定抽哪一區的專屬圖樣
   //   zoneLevel = 已解鎖的區域層級（累計），決定道具池與新道具解鎖
   update(dt, speed, difficulty, options = {}) {
     const out = { obstacles: [], coins: [], powerups: [] };

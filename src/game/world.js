@@ -1,4 +1,4 @@
-import { CEILING_Y, COIN, DIFFICULTY, FEVER, GRAZE, GROUND_Y, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SPEED } from '../config.js';
+import { CEILING_Y, COIN, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SPEED, ZONE } from '../config.js';
 import { aabbOverlap, clamp } from '../core/math.js';
 import { Player } from './player.js';
 import { Spawner } from './spawner.js';
@@ -59,8 +59,9 @@ export class World {
     this.fevers = 0; // 本局觸發狂熱次數
     this.grazes = 0; // 本局極限閃避次數
     this.revives = 0; // 本局已花金幣復活次數（最多 REVIVE.costs.length 次）
+    this.phoenixSaves = 0; // 本局不死鳥之羽自動重生次數
     this.zoneLevel = 0; // 已解鎖的區域層級（0,1,2,...，用來決定新圖樣與道具）
-    this.zoneIndex = 0; // 目前顯示的區域（0..3 循環）
+    this.zoneIndex = 0; // 目前顯示的區域（0..5 循環）
     this.mode = MODE.MENU;
     return this;
   }
@@ -107,6 +108,42 @@ export class World {
 
   get speedKmh() {
     return Math.round(this.effectiveSpeed * 0.36);
+  }
+
+  // 受到致命一擊時的統一處理（障礙物與地形危害共用）：
+  // - Player.takeHit() 會依序處理：無敵 → 破盾（|invincibleTime）→ 不死鳥之羽（原地重生、1.6 秒無敵）→ 死亡。
+  // - 回傳 'ignored' | 'shieldBreak' | 'phoenix' | 'dead'。
+  _resolveHit(events, x, y) {
+    const result = this.player.takeHit();
+    if (result === 'shieldBreak') {
+      this.shieldBreaks += 1;
+      events.push({ type: 'shieldBreak', x, y });
+    } else if (result === 'phoenix') {
+      this.phoenixSaves += 1;
+      events.push({ type: 'phoenix', x, y });
+    } else if (result === 'dead') {
+      events.push({ type: 'hit', x, y });
+      events.push({ type: 'gameover' });
+      this.mode = MODE.GAMEOVER;
+    }
+    return result;
+  }
+
+  // 第九版：極端地形區（第五區熔岩火山＝地面岩漿；第六區雷電雲海＝天花板帶電）
+  // 回傳 'lava' | 'storm' | null。
+  // - 熔岩火山：在地面車道且腳底貼近地面（站著、壓扁、落地，離地 < HAZARD.lavaMargin）時碰到岩漿；
+  //   跳起來（離地）或翻上天花板就安全。
+  // - 雷電雲海：只要待在頭頂車道（lane === 'ceiling'，含倒立跳躍）就會觸電；按 ↓ 回到地面（含壓扁）就安全。
+  // - 進入該區後的前 HAZARD.onset px 是緩衝區，不判定；無敵星／衝刺暴走／無敵時間內也免疫。
+  _zoneHazard() {
+    const zone = this.zoneIndex;
+    if (zone !== HAZARD.lavaZone && zone !== HAZARD.stormZone) return null;
+    if (this.distance % ZONE.length < HAZARD.onset) return null;
+    const p = this.player;
+    if (zone === HAZARD.lavaZone) {
+      return p.lane === 'ground' && p.y >= GROUND_Y - HAZARD.lavaMargin ? 'lava' : null;
+    }
+    return p.lane === 'ceiling' ? 'storm' : null;
   }
 
   // 某個障礙物是否碰到玩家（坑洞看所在車道與是否貼地；其他用內縮後的 AABB）
@@ -228,6 +265,7 @@ export class World {
     if (this.player.spring > 0) blocked.push('spring');
     if (this.player.double > 0) blocked.push('double');
     if (this.player.dash > 0) blocked.push('dash');
+    if (this.player.feather) blocked.push('feather');
     const spawned = this.spawner.update(dt, this.effectiveSpeed, this.difficulty, {
       canSpawnPowerup: this.powerups.length === 0 && this.time > 2,
       zone: this.zoneIndex,
@@ -249,6 +287,18 @@ export class World {
     }
 
     const pb = this.player.hitbox;
+
+    // 4.5) 極端地形區危害（岩漿地面／雷電天花板）：無敵星、衝刺暴走、無敵時間內免疫
+    if (this.player.alive) {
+      const hazard = this._zoneHazard();
+      const immune = this.player.star > 0 || this.player.dash > 0 || this.player.invincible > 0;
+      if (hazard && !immune) {
+        const hx = pb.x + pb.w / 2;
+        const hy = hazard === 'lava' ? GROUND_Y - 12 : CEILING_Y + 12;
+        events.push({ type: hazard, x: hx, y: hy });
+        if (this._resolveHit(events, hx, hy) === 'dead') return events;
+      }
+    }
 
     // 5) 磁鐵或衝刺暴走：把半徑內的金幣吸向玩家
     const magnetRadius = this.player.magnet > 0 ? POWERUP.magnet.radius : 0;
@@ -289,16 +339,8 @@ export class World {
         }
         if (this.player.invincible > 0) continue;
 
-        const result = this.player.takeHit();
-        if (result === 'shieldBreak') {
-          this.shieldBreaks += 1;
-          events.push({ type: 'shieldBreak', x: pb.x + pb.w / 2, y: pb.y + pb.h / 2 });
-        } else if (result === 'dead') {
-          events.push({ type: 'hit', x: pb.x + pb.w / 2, y: pb.y + pb.h / 2 });
-          events.push({ type: 'gameover' });
-          this.mode = MODE.GAMEOVER;
-          return events;
-        }
+        const res = this._resolveHit(events, pb.x + pb.w / 2, pb.y + pb.h / 2);
+        if (res === 'dead') return events;
       }
       if (this.obstacles.some((o) => o.dead)) {
         this.obstacles = this.obstacles.filter((o) => !o.dead);
@@ -352,6 +394,7 @@ export class World {
         else if (type === 'spring') this.player.spring = POWERUP.spring.duration;
         else if (type === 'double') this.player.double = POWERUP.double.duration;
         else if (type === 'dash') this.player.dash = POWERUP.dash.duration;
+        else if (type === 'feather') this.player.feather = true;
         events.push({ type, x: p.x, y: p.y });
       }
     }
@@ -399,6 +442,7 @@ export class World {
       fevers: this.fevers,
       grazes: this.grazes,
       revives: this.revives,
+      phoenixSaves: this.phoenixSaves,
     };
   }
 }

@@ -2,6 +2,7 @@ import { ZONE } from '../config.js';
 
 // 背景區域的純邏輯（不碰 canvas，可在 Node 測試）。
 export const ZONE_NAMES = ZONE.names;
+export const ZONE_HINTS = ZONE.hints;
 
 // 已跑了幾個「區域長度」：0 = 第一個區域、1 = 已解鎖第二個區域……（無限成長）
 export function zoneLevelAt(distance) {

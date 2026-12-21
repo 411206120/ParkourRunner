@@ -6,7 +6,7 @@ import { createInput } from './core/input.js';
 import { createStorage } from './core/storage.js';
 import { AudioManager } from './core/audio.js';
 import { MODE, World } from './game/world.js';
-import { ZONE_NAMES } from './game/zones.js';
+import { ZONE_HINTS, ZONE_NAMES } from './game/zones.js';
 import { REVIVE, SHOP_ITEMS } from './config.js';
 import { Renderer } from './render/renderer.js';
 
@@ -41,9 +41,11 @@ const hudSlow = $('hud-slow');
 const hudSpring = $('hud-spring');
 const hudDouble = $('hud-double');
 const hudDash = $('hud-dash');
+const hudFeather = $('hud-feather');
 const hudFever = $('hud-fever');
 const zoneToast = $('zone-toast');
 const zoneToastName = $('zone-toast-name');
+const zoneToastHint = $('zone-toast-hint');
 const overExtra = $('over-extra');
 const hudBest = $('hud-best');
 const btnPause = $('btn-pause');
@@ -109,7 +111,7 @@ function refreshMeta() {
 function resetHudCache() {
   lastHud = {
     score: -1, distance: -1, coins: -1, shield: null, zone: -1,
-    magnet: -1, star: -1, slow: -1, spring: -1, double: -1, dash: -1, fever: -1, best: -1,
+    magnet: -1, star: -1, slow: -1, spring: -1, double: -1, dash: -1, fever: -1, feather: null, best: -1,
   };
 }
 
@@ -131,8 +133,15 @@ function updateBuff(el, remaining, key) {
   }
 }
 
-function showZoneToast(name) {
+function showZoneToast(index) {
+  const name = ZONE_NAMES[index] || '';
+  const hint = ZONE_HINTS[index] || '';
   zoneToastName.textContent = name;
+  if (zoneToastHint) {
+    zoneToastHint.textContent = hint;
+    zoneToastHint.classList.toggle('hidden', !hint);
+  }
+  zoneToast.classList.toggle('danger', Boolean(hint));
   zoneToast.classList.remove('hidden', 'show');
   void zoneToast.offsetWidth; // 重新觸發轉場動畫
   zoneToast.classList.add('show');
@@ -140,7 +149,7 @@ function showZoneToast(name) {
   zoneToastTimer = setTimeout(() => {
     zoneToast.classList.remove('show');
     zoneToast.classList.add('hidden');
-  }, 2400);
+  }, hint ? 3200 : 2400);
 }
 
 function hideZoneToast() {
@@ -183,6 +192,11 @@ function updateHud() {
   updateBuff(hudDouble, world.player.double, 'double');
   updateBuff(hudDash, world.player.dash, 'dash');
   updateBuff(hudFever, world.fever, 'fever');
+  const feather = world.player.feather;
+  if (feather !== lastHud.feather) {
+    hudFeather.classList.toggle('hidden', !feather);
+    lastHud.feather = feather;
+  }
 }
 
 // ---------- 商店與升級 ----------
@@ -361,6 +375,7 @@ function onGameOver() {
   }
   if (summary.grazes > 0) extraBits.push(`極限閃避 ${summary.grazes} 次`);
   if (summary.fevers > 0) extraBits.push(`金幣狂熱 ${summary.fevers} 次`);
+  if (summary.phoenixSaves > 0) extraBits.push(`不死鳥重生 ${summary.phoenixSaves} 次`);
   if (summary.revives > 0) extraBits.push(`已復活 ${summary.revives} 次`);
   overExtra.textContent = extraBits.length
     ? extraBits.join('　·　')
@@ -402,7 +417,7 @@ function handleEvents(events) {
     if (ev.type === 'gameover') {
       onGameOver();
     } else {
-      if (ev.type === 'zone') showZoneToast(ZONE_NAMES[ev.index]);
+      if (ev.type === 'zone') showZoneToast(ev.index);
       audio.play(ev.type);
     }
   }

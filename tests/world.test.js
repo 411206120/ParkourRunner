@@ -1,6 +1,6 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CEILING_Y, DIFFICULTY, FEVER, GRAZE, GROUND_Y, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SPEED, ZONE } from '../src/config.js';
+import { CEILING_Y, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SPEED, ZONE } from '../src/config.js';
 import { mulberry32 } from '../src/core/math.js';
 import { MODE, World } from '../src/game/world.js';
 import { PATTERNS } from '../src/game/spawner.js';
@@ -110,6 +110,7 @@ test('分數 = 距離（每 10px 1 公尺）+ 金幣數 × 10 + 連擊／粉碎�
     fevers: 0,
     grazes: 0,
     revives: 0,
+    phoenixSaves: 0,
   });
 });
 
@@ -786,13 +787,17 @@ test('連擊：連續收集金幣每 5 枚觸發獎勵，最高 3 階；超過 3
   assert.equal(world.maxCombo, 20, '最高連擊數保留');
 });
 
-test('背景區域：每 6000px 進入下一區並發出 zone 事件，四個區域循環', () => {
+test('背景區域：每 12000px 進入下一區並發出 zone 事件，六個區域循環', () => {
+  assert.equal(ZONE.count, 6);
+  assert.deepEqual([...ZONE.names], ['月夜港灣', '暮色沙丘', '霧之森林', '極光雪原', '熔岩火山', '雷電雲海']);
   assert.equal(zoneLevelAt(0), 0);
   assert.equal(zoneLevelAt(ZONE.length - 1), 0);
   assert.equal(zoneLevelAt(ZONE.length), 1);
   assert.equal(zoneIndexAt(ZONE.length), 1);
-  assert.equal(zoneIndexAt(ZONE.length * 4), 0);
-  assert.equal(zoneIndexAt(ZONE.length * 5), 1);
+  assert.equal(zoneIndexAt(ZONE.length * 4), 4, '第 5 區是熔岩火山');
+  assert.equal(zoneIndexAt(ZONE.length * 5), 5, '第 6 區是雷電雲海');
+  assert.equal(zoneIndexAt(ZONE.length * 6), 0, '六區之後循環回月夜港灣');
+  assert.equal(zoneIndexAt(ZONE.length * 7), 1);
   assert.equal(zoneTransitionAt(0), 0);
   assert.equal(zoneTransitionAt(ZONE.length), 1, '剛進入新區域時淡入進度為 1');
   assert.equal(zoneTransitionAt(ZONE.length + ZONE.transition), 0, '超過 transition 後完成轉換');
@@ -802,7 +807,7 @@ test('背景區域：每 6000px 進入下一區並發出 zone 事件，四個區
   assert.equal(world.zoneIndex, 0);
   world.distance = ZONE.length - 1;
   let events = world.update(DT, {});
-  assert.ok(events.some((e) => e.type === 'zone' && e.index === 1), '跨過 6000px 應發出 zone 事件');
+  assert.ok(events.some((e) => e.type === 'zone' && e.index === 1), '跨過 12,000px 應發出 zone 事件');
   assert.equal(world.zoneIndex, 1);
   assert.equal(world.zoneLevel, 1);
 
@@ -810,12 +815,18 @@ test('背景區域：每 6000px 進入下一區並發出 zone 事件，四個區
   events = world.update(DT, {});
   assert.ok(!events.some((e) => e.type === 'zone'));
 
-  // 第四區之後循環回第一區，但區域層級持續增加（圖樣全解鎖）
+  // 第 5 區（熔岩火山）、第 6 區（雷電雲海），之後循環回第一區，但區域層級持續增加
   world.distance = ZONE.length * 4 - 1;
+  events = world.update(DT, {});
+  assert.ok(events.some((e) => e.type === 'zone' && e.index === 4));
+  assert.equal(world.zoneIndex, 4);
+  assert.equal(world.zoneLevel, 4);
+
+  world.distance = ZONE.length * 6 - 1;
   events = world.update(DT, {});
   assert.ok(events.some((e) => e.type === 'zone' && e.index === 0));
   assert.equal(world.zoneIndex, 0);
-  assert.equal(world.zoneLevel, 4);
+  assert.equal(world.zoneLevel, 6);
 });
 
 test('自動生成：遊玩數秒會出現障礙物與金幣；不操作也只會死一次', () => {
@@ -843,9 +854,14 @@ test('自動生成：Spawner 會收到目前背景區域（zone）與累計解�
   assert.ok(seen.length >= 1 && seen.every((o) => o.zone === 1 && o.zoneLevel === 1), '第 2 區時 zone 與 zoneLevel 都應為 1');
 
   seen = [];
-  world.distance = ZONE.length * 4 + 10; // 循環回月夜港灣，但層級已累積到 4
+  world.distance = ZONE.length * 5 + 10; // 第 6 區（雷電雲海），層級 5
   world.update(DT, {});
-  assert.ok(seen.length >= 1 && seen.every((o) => o.zone === 0 && o.zoneLevel === 4), '第二輪的月夜港灣：zone 為 0、zoneLevel 為 4');
+  assert.ok(seen.length >= 1 && seen.every((o) => o.zone === 5 && o.zoneLevel === 5), '第 6 區時 zone 與 zoneLevel 都應為 5');
+
+  seen = [];
+  world.distance = ZONE.length * 6 + 10; // 循環回月夜港灣，但層級已累積到 6
+  world.update(DT, {});
+  assert.ok(seen.length >= 1 && seen.every((o) => o.zone === 0 && o.zoneLevel === 6), '第二輪的月夜港灣：zone 為 0、zoneLevel 為 6');
 });
 
 test('擺盪吊鉤：位置隨時間左右擺盪；站地面安全、倒立不跳會撞到、↓ 回地面安全', () => {
@@ -1195,4 +1211,207 @@ test('商店永久升級：開局護盾、磁鐵 +3 秒、金幣狂熱 +2 秒，
   w.setUpgrades({ startShield: false, magnetBonus: 0, feverBonus: 0 });
   w.start();
   assert.equal(w.player.shield, false, '取消升級後開局不再帶護盾');
+});
+
+
+// ================= 第九版：極端地形區與不死鳥之羽 =================
+test('第九版 熔岩火山：進入後 600px 內是緩衝；之後地面是岩漿，只能走天花板', () => {
+  // a) 緩衝區內站在地面安全
+  const w = quietWorld();
+  w.distance = ZONE.length * 4 + 50;
+  let ev = w.update(DT, {});
+  assert.equal(w.zoneIndex, 4);
+  assert.equal(w.mode, MODE.PLAYING);
+  assert.ok(!ev.some((e) => e.type === 'lava'), '緩衝區內不觸發岩漿');
+
+  // b) 超過緩衝區後，站在地面被岩漿燒到 → gameover
+  const w2 = quietWorld();
+  w2.distance = ZONE.length * 4 + HAZARD.onset + 50;
+  ev = w2.update(DT, {});
+  assert.equal(w2.zoneIndex, 4);
+  assert.ok(ev.some((e) => e.type === 'lava' && typeof e.x === 'number'), '應發出 lava 事件');
+  assert.ok(ev.some((e) => e.type === 'hit'));
+  assert.ok(ev.some((e) => e.type === 'gameover'));
+  assert.equal(w2.mode, MODE.GAMEOVER);
+
+  // c) 站在天花板安全（可一直跑）
+  const w3 = quietWorld();
+  w3.player.lane = 'ceiling';
+  w3.player.y = CEILING_Y;
+  w3.player.onGround = true;
+  w3.player.flat = false;
+  w3.distance = ZONE.length * 4 + HAZARD.onset + 50;
+  const ev3 = run(w3, 0.5);
+  assert.equal(w3.mode, MODE.PLAYING);
+  assert.ok(!ev3.some((e) => e.type === 'lava'));
+
+  // d) 在地面跳起來（離地）暫時安全；落地後被燒到
+  const w4 = quietWorld();
+  w4.distance = ZONE.length * 4 + HAZARD.onset + 50;
+  const ev4 = w4.update(DT, { jumpPressed: true, jumpHeld: true });
+  assert.equal(w4.mode, MODE.PLAYING, '起跳後腳底離地，第一幀安全');
+  assert.ok(!ev4.some((e) => e.type === 'lava'));
+  assert.equal(w4.player.jumpsUsed, 1);
+  run(w4, 0.4, { jumpHeld: true });
+  assert.equal(w4.mode, MODE.PLAYING, '長按跳躍期間在空中，不受岩漿傷害');
+  const ev5 = run(w4, 1.2, {});
+  assert.equal(w4.mode, MODE.GAMEOVER, '落地後碰到岩漿');
+  assert.ok(ev5.some((e) => e.type === 'lava'));
+});
+
+test('第九版 雷電雲海（相反設計）：進入後 600px 內是緩衝；之後天花板帶電，只能待在地面', () => {
+  // a) 緩衝區內倒立安全
+  const w = quietWorld();
+  w.player.lane = 'ceiling';
+  w.player.y = CEILING_Y;
+  w.player.onGround = true;
+  w.player.flat = false;
+  w.distance = ZONE.length * 5 + 50;
+  let ev = w.update(DT, {});
+  assert.equal(w.zoneIndex, 5);
+  assert.equal(w.mode, MODE.PLAYING);
+  assert.ok(!ev.some((e) => e.type === 'storm'), '緩衝區內不觸電');
+
+  // b) 超過緩衝區後，待在頭頂車道會觸電
+  const w2 = quietWorld();
+  w2.player.lane = 'ceiling';
+  w2.player.y = CEILING_Y;
+  w2.player.onGround = true;
+  w2.player.flat = false;
+  w2.distance = ZONE.length * 5 + HAZARD.onset + 50;
+  ev = w2.update(DT, {});
+  assert.equal(w2.zoneIndex, 5);
+  assert.ok(ev.some((e) => e.type === 'storm'));
+  assert.ok(ev.some((e) => e.type === 'hit') && ev.some((e) => e.type === 'gameover'));
+  assert.equal(w2.mode, MODE.GAMEOVER);
+
+  // c) 地面站立安全
+  const w3 = quietWorld();
+  w3.distance = ZONE.length * 5 + HAZARD.onset + 50;
+  const ev3 = run(w3, 0.5);
+  assert.equal(w3.mode, MODE.PLAYING);
+  assert.ok(!ev3.some((e) => e.type === 'storm'));
+
+  // d) 在緩衝區內從天花板按 ↓ 壓扁回到地面 → 安全通過
+  const w4 = quietWorld();
+  w4.player.lane = 'ceiling';
+  w4.player.y = CEILING_Y;
+  w4.player.onGround = true;
+  w4.player.flat = false;
+  w4.distance = ZONE.length * 5 + HAZARD.onset - 120;
+  run(w4, 0.1, {});
+  assert.equal(w4.mode, MODE.PLAYING);
+  w4.update(DT, { downPressed: true });
+  assert.equal(w4.player.lane, 'ground');
+  assert.equal(w4.player.flat, true);
+  const ev5 = run(w4, 0.6, {});
+  assert.equal(w4.mode, MODE.PLAYING, '壓扁在地面，雷雲打不到');
+  assert.ok(!ev5.some((e) => e.type === 'storm'));
+});
+
+test('第九版 極端地形免疫：無敵星、衝刺暴走、無敵時間免疫；護盾可擋一次後進入無敵', () => {
+  for (const setup of [(w) => { w.player.star = 1; }, (w) => { w.player.dash = 1; }, (w) => { w.player.invincible = 1; }]) {
+    const w = quietWorld();
+    setup(w);
+    w.distance = ZONE.length * 4 + HAZARD.onset + 50;
+    const ev = w.update(DT, {});
+    assert.equal(w.mode, MODE.PLAYING);
+    assert.ok(!ev.some((e) => e.type === 'lava'), '免疫期間不觸發岩漿');
+    assert.equal(w.player.alive, true);
+  }
+
+  // 護盾：破盾一次並進入無敵；無敵結束後仍站在岩漿上會死
+  const w = quietWorld();
+  w.player.shield = true;
+  w.distance = ZONE.length * 4 + HAZARD.onset + 50;
+  let ev = w.update(DT, {});
+  assert.equal(w.mode, MODE.PLAYING);
+  assert.ok(ev.some((e) => e.type === 'lava') && ev.some((e) => e.type === 'shieldBreak'));
+  assert.equal(w.player.shield, false);
+  assert.equal(w.shieldBreaks, 1);
+  assert.ok(w.player.invincible > 0);
+  ev = run(w, 0.5);
+  assert.equal(w.mode, MODE.PLAYING, '破盾無敵期間安全');
+  assert.ok(!ev.some((e) => e.type === 'lava'));
+  ev = run(w, 1.0);
+  assert.equal(w.mode, MODE.GAMEOVER, '無敵結束後仍站在岩漿上 → 死亡');
+  assert.ok(ev.some((e) => e.type === 'lava'));
+
+  // 雷雲區也一樣：護盾可擋一次觸電
+  const ws = quietWorld();
+  ws.player.shield = true;
+  ws.player.lane = 'ceiling';
+  ws.player.y = CEILING_Y;
+  ws.player.onGround = true;
+  ws.player.flat = false;
+  ws.distance = ZONE.length * 5 + HAZARD.onset + 50;
+  const evs = ws.update(DT, {});
+  assert.equal(ws.mode, MODE.PLAYING);
+  assert.ok(evs.some((e) => e.type === 'storm') && evs.some((e) => e.type === 'shieldBreak'));
+});
+
+test('第九版 不死鳥之羽：擋下一次致命一擊、原地重生 1.6 秒無敵；護盾優先；岩漿也能救；持有時不再生成', () => {
+  // 撿取
+  const w = quietWorld();
+  const pb = w.player.hitbox;
+  w.powerups.push({ type: 'feather', x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: 18, taken: false });
+  let ev = w.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'feather'), '撿到不死鳥之羽應發出 feather 事件');
+  assert.equal(w.player.feather, true);
+  assert.equal(w.powerups.length, 0);
+
+  // 持有時 blockedPowerups 包含 feather（不再生成第二片）
+  let seenBlocked = null;
+  const orig = w.spawner.update.bind(w.spawner);
+  w.spawner.update = (dt, speed, diff, opts) => { seenBlocked = opts.blockedPowerups; return orig(dt, speed, diff, opts); };
+  w.update(DT, {});
+  assert.ok(seenBlocked.includes('feather'), '持有羽毛時要封鎖 feather 不再生成');
+
+  // 護盾優先於羽毛；致命一擊消耗羽毛 → phoenix 事件、不死、無敵 1.6 秒
+  const w2 = quietWorld();
+  w2.player.feather = true;
+  w2.player.shield = true;
+  w2.obstacles.push(spikeAt(PLAYER.x + 10));
+  ev = w2.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'shieldBreak'));
+  assert.equal(w2.player.feather, true, '護盾先擋，羽毛保留');
+  assert.equal(w2.mode, MODE.PLAYING);
+  w2.player.invincible = 0;
+  w2.obstacles.push(spikeAt(PLAYER.x + 10));
+  ev = w2.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'phoenix'), '死亡前應消耗羽毛重生');
+  assert.ok(!ev.some((e) => e.type === 'gameover'));
+  assert.equal(w2.mode, MODE.PLAYING);
+  assert.equal(w2.player.alive, true);
+  assert.equal(w2.player.feather, false);
+  assert.ok(Math.abs(w2.player.invincible - POWERUP.feather.invincible) < 0.05);
+  assert.equal(w2.phoenixSaves, 1);
+  assert.equal(w2.summary().phoenixSaves, 1);
+  // 無敵結束後再撞 → 這次真的死亡
+  run(w2, POWERUP.feather.invincible + 0.1);
+  w2.player.invincible = 0;
+  w2.obstacles.push(spikeAt(PLAYER.x + 10));
+  ev = w2.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'gameover'));
+  assert.equal(w2.mode, MODE.GAMEOVER);
+  assert.equal(w2.phoenixSaves, 1);
+
+  // 岩漿地形也會消耗羽毛：重生後把握 1.6 秒按 ↑ 翻上天花板就安全
+  const w3 = quietWorld();
+  w3.player.feather = true;
+  w3.distance = ZONE.length * 4 + HAZARD.onset + 50;
+  ev = w3.update(DT, {});
+  assert.ok(ev.some((e) => e.type === 'lava') && ev.some((e) => e.type === 'phoenix'));
+  assert.equal(w3.mode, MODE.PLAYING);
+  assert.equal(w3.phoenixSaves, 1);
+  assert.equal(w3.player.feather, false);
+  w3.update(DT, { upPressed: true });
+  assert.equal(w3.player.lane, 'ceiling');
+  ev = run(w3, 0.5, {});
+  assert.equal(w3.mode, MODE.PLAYING, '重生後翻上天花板就安全');
+
+  // 新的一局重置
+  w3.start();
+  assert.equal(w3.phoenixSaves, 0);
+  assert.equal(w3.player.feather, false);
 });

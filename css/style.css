@@ -258,13 +258,13 @@ body {
   width: 100%;
   display: grid;
   grid-template-columns: 1.16fr 0.92fr;
-  gap: 3.2cqw;
+  gap: 2.4cqw;
   align-items: center;
 }
 
 .title {
   margin: 0;
-  font-size: max(6.6cqw, 46px);
+  font-size: max(6.0cqw, 44px);
   line-height: 1.02;
   font-weight: 900;
   letter-spacing: 0.03em;
@@ -286,7 +286,7 @@ body {
 }
 
 .subtitle {
-  margin: 0.9cqw 0 0;
+  margin: 0.6cqw 0 0;
   font-size: max(1.75cqw, 15px);
   font-weight: 800;
   letter-spacing: 0.95cqw;
@@ -295,14 +295,14 @@ body {
 }
 
 .tagline {
-  margin: 1.7cqw 0 0;
-  font-size: max(1.45cqw, 13px);
-  line-height: 1.75;
+  margin: 1.15cqw 0 0;
+  font-size: max(1.38cqw, 12.5px);
+  line-height: 1.62;
   color: #c9d6ff;
 }
 
 .menu-actions {
-  margin-top: 2.4cqw;
+  margin-top: 1.9cqw;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -310,7 +310,7 @@ body {
 }
 
 .menu-stats {
-  margin-top: 2.6cqw;
+  margin-top: 1.9cqw;
   display: flex;
   flex-wrap: wrap;
   gap: 1cqw 3cqw;
@@ -338,7 +338,7 @@ body {
 
 /* 操作說明卡 */
 .howto {
-  padding: 1.8cqw 2.2cqw 1.7cqw;
+  padding: 1.15cqw 2cqw 1.1cqw;
   border-radius: 1.8cqw;
   background: rgba(8, 8, 28, 0.74);
   border: 1px solid rgba(92, 246, 255, 0.26);
@@ -348,8 +348,8 @@ body {
 }
 
 .howto h2 {
-  margin: 0 0 0.9cqw;
-  font-size: max(1.55cqw, 14px);
+  margin: 0 0 0.55cqw;
+  font-size: max(1.45cqw, 13.5px);
   letter-spacing: 0.22cqw;
   color: var(--cyan);
 }
@@ -365,7 +365,7 @@ body {
   grid-template-columns: auto 1fr;
   gap: 1.1cqw;
   align-items: start;
-  padding: 0.55cqw 0;
+  padding: 0.34cqw 0;
   border-bottom: 1px dashed rgba(255, 255, 255, 0.1);
 }
 
@@ -397,27 +397,28 @@ kbd {
 
 .howto-list strong {
   display: block;
-  font-size: max(1.3cqw, 12px);
+  font-size: max(1.22cqw, 11.5px);
   color: #ffffff;
   letter-spacing: 0.05em;
 }
 
 .howto-list span {
   display: block;
-  margin-top: 0.25cqw;
-  font-size: max(1.05cqw, 10.5px);
-  line-height: 1.5;
+  margin-top: 0.12cqw;
+  font-size: max(1.0cqw, 10.2px);
+  line-height: 1.38;
   color: var(--muted);
 }
 
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.7cqw 1.3cqw;
-  margin-top: 1.3cqw;
-  padding-top: 1.2cqw;
+  gap: 0.36cqw 1.2cqw;
+  margin-top: 0.75cqw;
+  padding-top: 0.7cqw;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: max(0.98cqw, 10px);
+  font-size: max(0.92cqw, 9.8px);
+  line-height: 1.3;
   color: #b8c4ec;
 }
 
@@ -449,13 +450,13 @@ kbd {
 .dot-ceil { background: #9fd8e4; color: #9fd8e4; }
 
 .howto-note {
-  margin: 0.9cqw 0 0;
-  padding: 0.7cqw 0.95cqw;
+  margin: 0.6cqw 0 0;
+  padding: 0.5cqw 0.8cqw;
   border-radius: 0.8cqw;
   background: rgba(255, 230, 109, 0.06);
   border: 1px dashed rgba(255, 230, 109, 0.26);
-  font-size: max(1.0cqw, 10px);
-  line-height: 1.55;
+  font-size: max(0.98cqw, 10px);
+  line-height: 1.46;
   color: #d6d0b4;
 }
 
@@ -1072,3 +1073,38 @@ kbd {
 .revive-note:empty {
   display: none;
 }
+
+/* ---------------- 第九版：極端地形區與不死鳥之羽 ---------------- */
+.buff-feather {
+  color: #ffe0c2;
+  border-color: rgba(255, 150, 90, 0.85);
+  background: rgba(255, 130, 70, 0.2);
+  box-shadow: 0 0 1.2cqw rgba(255, 140, 80, 0.22);
+}
+
+.dot-lava { background: #ff8a4c; color: #ff8a4c; }
+.dot-storm { background: #a9b8ff; color: #a9b8ff; }
+
+.zone-toast-hint {
+  margin: 0.35cqw 0 0;
+  font-size: max(1.35cqw, 12px);
+  font-weight: 800;
+  letter-spacing: 0.08cqw;
+  color: #ffd27a;
+  white-space: nowrap;
+}
+
+.zone-toast-hint.hidden { display: none; }
+
+.zone-toast.danger {
+  border-color: rgba(255, 138, 76, 0.65);
+  box-shadow: 0 0 2.4cqw rgba(255, 120, 60, 0.22);
+  background: rgba(24, 8, 10, 0.82);
+}
+
+.zone-toast.danger strong {
+  color: #ffe0b8;
+  text-shadow: 0 0 1.6cqw rgba(255, 138, 76, 0.5);
+}
+
+.zone-toast.danger .zone-toast-label { color: #ffb98a; }

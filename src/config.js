@@ -33,13 +33,26 @@ export const DIFFICULTY = {
   rampDistance: 36000,
 };
 
-// 背景區域：每跑 ZONE.length（12,000px = 1,200 公尺）進入下一個區域，四個區域循環。
-// 每個區域有專屬的障礙圖樣（見 spawner.js 的 zones）。
+// 背景區域：每跑 ZONE.length（12,000px = 1,200 公尺）進入下一個區域，六個區域循環。
+// 每個區域有專屬的障礙圖樣（見 spawner.js 的 zones）；
+// 第 5 區「熔岩火山」與第 6 區「雷電雲海」是極端地形區（見 HAZARD）。
 export const ZONE = {
   length: 12000,
-  count: 4,
-  names: ['月夜港灣', '暮色沙丘', '霧之森林', '極光雪原'],
+  count: 6,
+  names: ['月夜港灣', '暮色沙丘', '霧之森林', '極光雪原', '熔岩火山', '雷電雲海'],
+  hints: ['', '', '', '', '地面是岩漿！按 ↑ 抓緊天花板', '天花板帶電！按 ↓ 回到地面'],
   transition: 650, // 進入新區域後用多少 px 的距離平滑淡出淡入（約 1 秒）
+};
+
+// 第九版：極端地形區（六區循環中的第 5、6 區，相反設計）
+// - 熔岩火山（lavaZone 4）：地面全是岩漿，只能走天花板；在地面車道且腳底貼近地面就會被燒到
+// - 雷電雲海（stormZone 5）：天花板是帶電雷雲，只能待在地面；只要待在頭頂車道就會觸電
+// 進入該區後的前 onset px（約 1 秒）是緩衝區，讓玩家看到提示後有時間按 ↑／↓ 切換車道。
+export const HAZARD = {
+  onset: 600,
+  lavaZone: 4,
+  stormZone: 5,
+  lavaMargin: 6,
 };
 
 export const OBSTACLE = {
@@ -76,7 +89,7 @@ export const OBSTACLE = {
 
 export const COIN = { radius: 13, hitRadius: 12 };
 
-// 六種道具（收集型）：護盾、彈簧鞋、磁鐵、時光沙漏、雙倍金幣、無敵星
+// 八種道具（收集型）：護盾、彈簧鞋、磁鐵、時光沙漏、雙倍金幣、衝刺暴走、無敵星、不死鳥之羽
 // 第六版：道具出現頻率調低（約每 3.6–5.6 公里一次，比第五版稀有 2 倍以上），並新增「彈簧鞋」與「雙倍金幣」
 export const POWERUP = {
   radius: 18,
@@ -90,6 +103,7 @@ export const POWERUP = {
   spring: { duration: 8, extraJumps: 1 }, // 彈簧鞋：時效內可額外多一次空中跳（共三段跳）
   double: { duration: 8, multiplier: 2 }, // 雙倍金幣：每枚金幣算 2 枚（分數與連擊加倍）
   dash: { duration: 4, speedFactor: 1.5, coinRadius: 170, coinPull: 1100 }, // 第七版：衝刺暴走——無敵向前衝、加速 1.5 倍、撞碎一般障礙、自動吸金幣
+  feather: { invincible: 1.6 }, // 第九版：不死鳥之羽——致命一擊時消耗羽毛、原地重生並獲得 1.6 秒無敵（非計時型道具）
 };
 
 // 第七版：連擊狂熱（FEVER）——連擊數每跨過 20 的倍數就觸發 6 秒，期間每枚金幣算 2 枚（可與雙倍金幣疊加為 ×4）

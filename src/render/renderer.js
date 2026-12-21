@@ -1,8 +1,8 @@
 // 畫面渲染：低飽和、柔和護眼的程式化美術（不依賴任何圖片檔）。
-// - 四個背景區域（月夜港灣／暮色沙丘／霧之森林／極光雪原），每 600 公尺切換並平滑淡入。
+// - 六個背景區域（月夜港灣／暮色沙丘／霧之森林／極光雪原／熔岩火山／雷電雲海），每 1,200 公尺切換並平滑淡入。
 // - Renderer 只「讀取」World 的狀態來畫圖，不修改遊戲邏輯。
 
-import { CEILING_Y, GROUND_Y, PLAYER, VIEW, ZONE } from '../config.js';
+import { CEILING_Y, GROUND_Y, HAZARD, PLAYER, VIEW, ZONE } from '../config.js';
 import { clamp, lerp, mulberry32 } from '../core/math.js';
 import { MODE } from '../game/world.js';
 import { zoneIndexAt, zoneLevelAt } from '../game/zones.js';
@@ -90,6 +90,28 @@ const ZONE_ART = [
     ceiling: { top: '#03060f', bottom: '#0a1528', edge: '#9db8dc' },
     starsAlpha: 0.5, starsFrac: 0.65,
     celestial: { type: 'aurora', x: 1042, y: 166, r: 32, top: '#dfe7ef', bottom: '#a9b8c8', halo: '160, 190, 220', haloAlpha: 0.07 },
+  },
+  {
+    // 第九版：熔岩火山——地面是岩漿，只能走天花板
+    kind: 'volcano', name: '熔岩火山',
+    sky: ['#0c0607', '#1d0b0c', '#36120f', '#5b1f12'],
+    horizon: '#ff8a4c', horizonAlpha: 0.62, horizonGlow: 8,
+    ground: ['#3a1410', '#1c0a08', '#0b0404'],
+    grid: '255, 138, 76', gridAlpha: 0.08,
+    ceiling: { top: '#0b0506', bottom: '#24100d', edge: '#ff8a4c' },
+    starsAlpha: 0.16, starsFrac: 0.3,
+    celestial: { type: 'none', x: 0, y: 0, r: 0, top: '#000000', bottom: '#000000', halo: '255, 138, 76', haloAlpha: 0 },
+  },
+  {
+    // 第九版：雷電雲海（相反設計）——天花板帶電雷雲，只能待在地面
+    kind: 'storm', name: '雷電雲海',
+    sky: ['#040714', '#0a1230', '#16204a', '#2a2f66'],
+    horizon: '#9fb0ff', horizonAlpha: 0.55, horizonGlow: 6,
+    ground: ['#142250', '#0b1332', '#050a1e'],
+    grid: '159, 176, 255', gridAlpha: 0.085,
+    ceiling: { top: '#04050d', bottom: '#121a3c', edge: '#a9b8ff' },
+    starsAlpha: 0.35, starsFrac: 0.45,
+    celestial: { type: 'moon', x: 1000, y: 228, r: 46, top: '#d7def5', bottom: '#9aa5cc', halo: '160, 180, 255', haloAlpha: 0.07 },
   },
 ];
 
@@ -237,6 +259,19 @@ export class Renderer {
       vx: -6 - rng() * 12,
       phase: rng() * TAU,
     }));
+    // ---- 第九版：火山與雷雲的氛圍粒子（固定種子，重現性佳） ----
+    const rng9 = mulberry32(9091);
+    this.embers = Array.from({ length: 28 }, () => ({
+      x: rng9() * W, y: rng9() * 440, r: 0.9 + rng9() * 1.8,
+      speed: 20 + rng9() * 46, drift: -14 - rng9() * 26, phase: rng9() * TAU,
+    }));
+    this.lavaBubbles = Array.from({ length: 26 }, () => ({
+      x: rng9() * 1600, r: 18 + rng9() * 44, speed: 0.5 + rng9() * 1.1, phase: rng9() * TAU,
+    }));
+    this.stormPuffs = Array.from({ length: 24 }, () => ({
+      x: rng9() * 1700, y: 126 + rng9() * 250, rx: 46 + rng9() * 86, ry: 13 + rng9() * 24,
+      speed: 0.04 + rng9() * 0.09, alpha: 0.10 + rng9() * 0.15, layer: rng9() < 0.5 ? 0 : 1,
+    }));
     // 車道切換（上天花板／壓扁）的轉場動畫狀態
     this.poseFeetY = GROUND_Y;
     this.poseTween = null;
@@ -353,6 +388,32 @@ export class Renderer {
           this.addFloater('復活！', cx, torsoY - 68, '#ffe1b8', 22, 1.4);
           this.flash = Math.max(this.flash, 0.1);
           this.flashColor = '#ffcf6b';
+          break;
+        case 'feather':
+          // 撿到不死鳥之羽：暖橘色火花向上飄
+          this.emit(ev.x ?? cx, ev.y ?? torsoY, 16, { colors: ['#ffb27a', '#ffd9a8', '#ff8a5c', '#ffffff'], speedMin: 50, speedMax: 220, life: 0.55, gravity: -40 });
+          break;
+        case 'phoenix':
+          // 不死鳥重生：火焰爆發＋「不死鳥重生！」飄字
+          this.emit(ev.x ?? cx, ev.y ?? torsoY, 30, { colors: ['#ff8a5c', '#ffb27a', '#ffd98a', '#ffffff'], speedMin: 80, speedMax: 320, sizeMin: 2, sizeMax: 5.2, life: 0.75, gravity: -60 });
+          this.addFloater('不死鳥重生！', cx, torsoY - 72, '#ffcf9a', 22, 1.4);
+          this.flash = Math.max(this.flash, 0.12);
+          this.flashColor = '#ff9d5c';
+          this.shake = Math.max(this.shake, 0.2);
+          break;
+        case 'lava':
+          // 火山岩漿燙傷
+          this.emit(ev.x ?? cx, ev.y ?? GROUND_Y - 12, 16, { colors: ['#ff8a4c', '#ffb36b', '#ffe0a8', '#8a2a1a'], speedMin: 50, speedMax: 230, sizeMin: 1.5, sizeMax: 4.2, life: 0.55, gravity: -160, angle: -Math.PI / 2, spread: Math.PI * 1.2 });
+          this.addFloater('岩漿燙！', cx, torsoY - 56, '#ffb07a', 17, 1.0);
+          this.shake = Math.max(this.shake, 0.22);
+          break;
+        case 'storm':
+          // 雷雲觸電
+          this.emit(ev.x ?? cx, ev.y ?? CEILING_Y + 12, 18, { colors: ['#cfd9ff', '#9fb0ff', '#ffffff', '#ffe66d'], speedMin: 70, speedMax: 300, sizeMin: 1.4, sizeMax: 3.8, life: 0.4, gravity: 120 });
+          this.addFloater('觸電！', cx, torsoY - 56, '#cfd9ff', 17, 1.0);
+          this.flash = Math.max(this.flash, 0.14);
+          this.flashColor = '#cfd9ff';
+          this.shake = Math.max(this.shake, 0.22);
           break;
         case 'shield':
           this.emit(ev.x, ev.y, 14, { colors: ['#8fd8c4', '#bce6d8', '#f0faf5'], speedMin: 50, speedMax: 200, life: 0.5, gravity: 40 });
@@ -555,18 +616,23 @@ export class Renderer {
     } else if (art.kind === 'forest') {
       this.drawCelestial(art, time);
       this.drawForest(scroll, time);
-    } else {
+    } else if (art.kind === 'snow') {
       this.drawAurora(time);
       this.drawCelestial(art, time);
       this.drawMountains(scroll);
+    } else if (art.kind === 'volcano') {
+      this.drawVolcanoBackdrop(scroll, time);
+    } else if (art.kind === 'storm') {
+      this.drawCelestial(art, time);
+      this.drawStormBackdrop(scroll, time);
     }
-    this.drawCeiling(art, scroll);
-    this.drawGround(art, scroll);
+    this.drawCeiling(art, scroll, time);
+    this.drawGround(art, scroll, time);
     ctx.restore();
   }
 
   // 天花板：頂部 0–CEILING_Y 的厚板，附滾動鉚釘與柔和底緣光
-  drawCeiling(art, scroll) {
+  drawCeiling(art, scroll, time = 0) {
     const ctx = this.ctx;
     const c = art.ceiling;
     const g = ctx.createLinearGradient(0, 0, 0, CEILING_Y);
@@ -599,6 +665,8 @@ export class Renderer {
     ctx.lineTo(W, CEILING_Y);
     ctx.stroke();
     ctx.restore();
+    // 第九版：雷電雲海的天花板帶電雷雲（覆蓋在厚板邊緣）
+    if (art.kind === 'storm') this.drawStormCeiling(art, scroll, time);
   }
 
   drawSky(art) {
@@ -899,7 +967,7 @@ export class Renderer {
   }
 
   // ---------- 地面 ----------
-  drawGround(art, scroll) {
+  drawGround(art, scroll, time = 0) {
     const ctx = this.ctx;
     // 地平線上方淡淡的霧光
     const glow = ctx.createLinearGradient(0, GROUND_Y - 86, 0, GROUND_Y);
@@ -944,6 +1012,241 @@ export class Renderer {
     ctx.moveTo(0, GROUND_Y);
     ctx.lineTo(W, GROUND_Y);
     ctx.stroke();
+    ctx.restore();
+    // 第九版：熔岩火山——地面疊上會上漲的岩漿
+    if (art.kind === 'volcano') this.drawLavaFloor(art, scroll, time);
+  }
+
+  // ---------- 第九版：熔岩火山背景 ----------
+  drawVolcanoBackdrop(scroll, time) {
+    const ctx = this.ctx;
+    ctx.save();
+    // 遠方火山稜線
+    ctx.fillStyle = '#2a1013';
+    ctx.beginPath();
+    ctx.moveTo(0, GROUND_Y);
+    for (let x = 0; x <= W; x += 24) {
+      const t = (x + scroll * 0.05) / 520;
+      const y = 452 - 40 * Math.sin(t) - 20 * Math.sin(t * 2.3 + 1.2);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, GROUND_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    // 兩座循環出現的火山錐
+    const tileW = 1500;
+    const off = (scroll * 0.1) % tileW;
+    const cones = [{ x: 300, w: 620, h: 300 }, { x: 1080, w: 460, h: 220 }];
+    for (let tile = -1; tile <= 1; tile++) {
+      const baseX = tile * tileW - off;
+      for (const cone of cones) {
+        const cx = baseX + cone.x;
+        if (cx + cone.w < -40 || cx - cone.w > W + 40) continue;
+        const baseY = 520;
+        const topY = baseY - cone.h;
+        const g = ctx.createLinearGradient(0, topY, 0, baseY);
+        g.addColorStop(0, '#220b0e');
+        g.addColorStop(1, '#15070a');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(cx - cone.w, baseY);
+        ctx.lineTo(cx - cone.w * 0.16, topY + 12);
+        ctx.lineTo(cx - cone.w * 0.08, topY);
+        ctx.lineTo(cx + cone.w * 0.08, topY);
+        ctx.lineTo(cx + cone.w * 0.16, topY + 12);
+        ctx.lineTo(cx + cone.w, baseY);
+        ctx.closePath();
+        ctx.fill();
+        // 火山口熔岩光
+        const cg = ctx.createRadialGradient(cx, topY + 4, 2, cx, topY + 4, cone.w * 0.34);
+        cg.addColorStop(0, 'rgba(255, 170, 92, 0.52)');
+        cg.addColorStop(0.35, 'rgba(255, 110, 60, 0.20)');
+        cg.addColorStop(1, 'rgba(255, 90, 50, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.ellipse(cx, topY + 4, cone.w * 0.34, 60, 0, 0, TAU);
+        ctx.fill();
+        // 熔岩流痕
+        ctx.strokeStyle = 'rgba(255, 132, 72, 0.46)';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        for (let k = -1; k <= 1; k++) {
+          ctx.beginPath();
+          ctx.moveTo(cx + k * 14, topY + 8);
+          ctx.quadraticCurveTo(cx + k * cone.w * 0.12 + Math.sin(time * 0.8 + k) * 6, topY + cone.h * 0.45, cx + k * cone.w * 0.3, baseY - 12);
+          ctx.stroke();
+        }
+        // 火山煙
+        ctx.fillStyle = 'rgba(40, 18, 20, 0.5)';
+        for (let s = 0; s < 5; s++) {
+          const ph = (time * 0.11 + s / 5) % 1;
+          const sx = cx + Math.sin(ph * 5 + s) * 26 + ph * 46;
+          const sy = topY - 12 - ph * 130;
+          ctx.globalAlpha = 0.5 * (1 - ph);
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, 20 + ph * 44, 14 + ph * 26, 0, 0, TAU);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+    // 飄升火星
+    for (const e of this.embers) {
+      const yy = GROUND_Y - ((time * e.speed + e.y) % 440);
+      const xx = ((e.x + scroll * 0.18 + time * e.drift + Math.sin(time * 1.6 + e.phase) * 14) % W + W) % W;
+      const a = 0.3 + 0.4 * (0.5 + 0.5 * Math.sin(time * 3 + e.phase));
+      ctx.fillStyle = `rgba(255, ${150 + Math.round(40 * Math.sin(e.phase))}, 90, ${a.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(xx, yy, e.r, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 熔岩地面：進入火山區的前 HAZARD.onset px 期間岩漿面較低（只到地面下 30px），之後上漲到地面高度
+  drawLavaFloor(art, scroll, time) {
+    const ctx = this.ctx;
+    const within = ((scroll % ZONE.length) + ZONE.length) % ZONE.length;
+    const rise = HAZARD.onset > 0 ? 30 * (1 - clamp(within / HAZARD.onset, 0, 1)) : 0;
+    const lavaY = GROUND_Y + rise;
+    ctx.save();
+    const g = ctx.createLinearGradient(0, lavaY, 0, H);
+    g.addColorStop(0, '#ffb056');
+    g.addColorStop(0.12, '#f0662a');
+    g.addColorStop(0.42, '#a82616');
+    g.addColorStop(1, '#3a0a08');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, lavaY, W, H - lavaY);
+
+    // 岩漿上方的熱氣光暈
+    const glow = ctx.createLinearGradient(0, lavaY - 70, 0, lavaY + 20);
+    glow.addColorStop(0, 'rgba(255, 130, 70, 0)');
+    glow.addColorStop(0.75, 'rgba(255, 130, 70, 0.20)');
+    glow.addColorStop(1, 'rgba(255, 170, 90, 0.28)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, lavaY - 70, W, 92);
+
+    // 波動的表面
+    const waveY = (x) => lavaY + 3 + Math.sin((x + scroll * 0.9) / 46 + time * 2.4) * 4 + Math.sin((x - scroll * 0.5) / 23 - time * 1.6) * 2;
+    ctx.fillStyle = '#ffc470';
+    ctx.beginPath();
+    ctx.moveTo(0, lavaY + 14);
+    for (let x = 0; x <= W; x += 16) ctx.lineTo(x, waveY(x));
+    ctx.lineTo(W, lavaY + 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // 熔岩光泡
+    for (const b of this.lavaBubbles) {
+      const x = ((b.x - scroll * 0.55) % 1600 + 1600) % 1600;
+      if (x < -b.r || x > W + b.r) continue;
+      const ph = (time * b.speed + b.phase) % 1;
+      const r = b.r * (0.35 + 0.65 * Math.sin(ph * Math.PI));
+      const cy = lavaY + 18 + (b.r % 34);
+      const a = 0.22 + 0.3 * Math.sin(ph * Math.PI);
+      ctx.fillStyle = `rgba(255, 205, 120, ${a.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(x, cy, r * 1.5, r * 0.42, 0, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 236, 190, ${(0.25 * Math.sin(ph * Math.PI)).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(x, cy, r * 1.5, r * 0.42, 0, 0, TAU);
+      ctx.stroke();
+    }
+
+    // 表面亮線
+    ctx.strokeStyle = 'rgba(255, 214, 140, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = '#ff9a52';
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 12) {
+      if (x === 0) ctx.moveTo(x, waveY(x)); else ctx.lineTo(x, waveY(x));
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- 第九版：雷電雲海背景 ----------
+  drawStormBackdrop(scroll, time) {
+    const ctx = this.ctx;
+    ctx.save();
+    // 低空雲海層
+    const layers = [
+      { y: 470, amp: 26, color: 'rgba(38, 46, 96, 0.55)', speed: 0.14, phase: 0.4, w: 160 },
+      { y: 525, amp: 20, color: 'rgba(24, 30, 70, 0.72)', speed: 0.24, phase: 1.7, w: 112 },
+    ];
+    for (const L of layers) {
+      ctx.fillStyle = L.color;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y);
+      for (let x = 0; x <= W; x += 16) {
+        const t = (x + scroll * L.speed) / L.w;
+        const y = L.y - L.amp * (0.5 + 0.5 * Math.sin(t + L.phase)) - 12 * Math.sin(t * 1.7 + L.phase * 2);
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(W, GROUND_Y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // 中低空飄動的雷雲
+    for (const p of this.stormPuffs) {
+      if (p.layer !== 1) continue;
+      const x = ((p.x - scroll * p.speed) % 1700 + 1700) % 1700 - 160;
+      ctx.fillStyle = `rgba(120, 138, 220, ${p.alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(x, p.y, p.rx, p.ry, 0, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 雷電雲海的天花板：厚板邊緣疊上帶電雷雲、游走電弧與週期性落雷
+  drawStormCeiling(art, scroll, time) {
+    const ctx = this.ctx;
+    ctx.save();
+    for (const p of this.stormPuffs) {
+      if (p.layer !== 0) continue;
+      const x = ((p.x - scroll * p.speed * 0.6) % 1700 + 1700) % 1700 - 160;
+      ctx.fillStyle = `rgba(86, 104, 190, ${(p.alpha * 1.1).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(x, CEILING_Y - 6 + Math.sin(time * 0.7 + p.x) * 4, p.rx * 1.1, p.ry * 0.9, 0, 0, TAU);
+      ctx.fill();
+    }
+    // 游走電弧
+    const pulse = 0.5 + 0.5 * Math.sin(time * 6.2);
+    ctx.strokeStyle = `rgba(169, 184, 255, ${(0.26 + 0.25 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 1.8;
+    ctx.shadowColor = '#a9b8ff';
+    ctx.shadowBlur = 10;
+    for (let k = 0; k < 5; k++) {
+      const bx = ((k * 277 + time * 60) % (W + 120)) - 60;
+      ctx.beginPath();
+      ctx.moveTo(bx, CEILING_Y - 2);
+      ctx.lineTo(bx + 9, CEILING_Y + 9 + 4 * Math.sin(time * 9 + k));
+      ctx.lineTo(bx - 4, CEILING_Y + 16);
+      ctx.stroke();
+    }
+    // 間歇落雷：每 3.1 秒一次短促雙閃
+    const cycle = 3.1;
+    const t = (time + 0.6) % cycle;
+    const flash = t < 0.12 ? 1 - t / 0.12 : t > 0.2 && t < 0.3 ? (0.3 - t) / 0.1 : 0;
+    if (flash > 0.02) {
+      const lx = 300 + ((Math.floor((time + 0.6) / cycle) * 431) % 700);
+      ctx.strokeStyle = `rgba(222, 232, 255, ${(0.8 * flash).toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = '#cfd9ff';
+      ctx.shadowBlur = 18;
+      ctx.beginPath();
+      ctx.moveTo(lx, CEILING_Y);
+      const pts = [[lx - 26, CEILING_Y + 44], [lx + 10, CEILING_Y + 62], [lx - 22, CEILING_Y + 112], [lx + 18, CEILING_Y + 126]];
+      for (const [px, py] of pts) ctx.lineTo(px, py);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(200, 214, 255, ${(0.10 * flash).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, GROUND_Y);
+    }
     ctx.restore();
   }
 
@@ -1017,6 +1320,7 @@ export class Renderer {
       spring: { main: '#9fe3b0', soft: '159, 227, 176', dark: '#12261a' },
       double: { main: '#f2c66d', soft: '242, 198, 109', dark: '#2b2210' },
       dash: { main: '#ffb36b', soft: '255, 179, 107', dark: '#2c1a0e' },
+      feather: { main: '#ffb27a', soft: '255, 178, 122', dark: '#2c140c' },
     }[type] || { main: '#8fd8c4', soft: '143, 216, 196', dark: '#0f2a2a' };
 
     const bob = Math.sin(world.time * 3 + p.x * 0.02) * 5;
@@ -1143,6 +1447,23 @@ export class Renderer {
       ctx.moveTo(-12, 0);
       ctx.lineTo(-8, 0);
       ctx.stroke();
+    } else if (type === 'feather') {
+      // 不死鳥之羽：斜向的暖橘色羽毛＋中央羽軸
+      ctx.save();
+      ctx.rotate(-0.5);
+      ctx.beginPath();
+      ctx.moveTo(0, -11);
+      ctx.bezierCurveTo(8.8, -5.5, 8.8, 5.5, 0, 11);
+      ctx.bezierCurveTo(-8.8, 5.5, -8.8, -5.5, 0, -11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = style.dark;
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(0, -9);
+      ctx.lineTo(0, 12.5);
+      ctx.stroke();
+      ctx.restore();
     } else {
       // 沙漏
       ctx.beginPath();
@@ -2375,6 +2696,39 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(cx + 2, cy, ringR - 4, 0, TAU);
       ctx.stroke();
+      ctx.restore();
+    }
+    if (player.feather && !isMenu) {
+      // 不死鳥之羽：暖橘色柔和光環＋三枚環繞的小羽毛火星
+      ctx.save();
+      const fg = ctx.createRadialGradient(cx, cy, ringR * 0.5, cx, cy, ringR + 14);
+      fg.addColorStop(0, 'rgba(255, 150, 90, 0.0)');
+      fg.addColorStop(1, 'rgba(255, 150, 90, 0.20)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR + 14, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 178, 122, ${(0.5 + 0.22 * Math.sin(world.time * 5.5)).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 8]);
+      ctx.lineDashOffset = -world.time * 30;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR + 4, 0, TAU);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let k = 0; k < 3; k++) {
+        const a = world.time * 1.8 + k * (TAU / 3);
+        const fx = cx + Math.cos(a) * (ringR + 8);
+        const fy = cy + Math.sin(a) * (ringR * 0.62) - 4;
+        ctx.fillStyle = 'rgba(255, 206, 150, 0.9)';
+        ctx.beginPath();
+        ctx.ellipse(fx, fy, 3.2, 5.2, a + Math.PI / 2, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 240, 220, 0.85)';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 1.4, 0, TAU);
+        ctx.fill();
+      }
       ctx.restore();
     }
     if (world.fever > 0 && !isMenu) {

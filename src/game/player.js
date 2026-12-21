@@ -1,4 +1,4 @@
-import { CEILING_Y, GROUND_Y, PLAYER } from '../config.js';
+import { CEILING_Y, GROUND_Y, PLAYER, POWERUP } from '../config.js';
 
 // 玩家物理與狀態（純邏輯，不碰 canvas / DOM，可在 Node 測試）。
 // 座標：x 是碰撞箱左緣、y 是「腳底」位置。
@@ -29,6 +29,7 @@ export class Player {
     this.spring = 0; // 彈簧鞋剩餘秒數（> 0 時多一次空中跳）
     this.double = 0; // 雙倍金幣剩餘秒數（> 0 時每枚金幣算 2 枚）
     this.dash = 0; // 衝刺暴走剩餘秒數（> 0 時無敵向前衝、撞碎一般障礙）
+    this.feather = false; // 不死鳥之羽：持有時，下一次致命一擊會消耗羽毛原地重生
     this.alive = true;
     return this;
   }
@@ -177,13 +178,20 @@ export class Player {
     return events;
   }
 
-  // 被障礙物撞到：無敵星／衝刺暴走／無敵時間內免疫；有護盾先破盾，否則死亡。
+  // 被障礙物／地形危害擊中：無敵星／衝刺暴走／無敵時間內免疫；
+  // 有護盾先破盾 → 有「不死鳥之羽」則消耗羽毛原地重生（'phoenix'）→ 否則死亡。
   takeHit() {
     if (this.star > 0 || this.dash > 0 || this.invincible > 0) return 'ignored';
     if (this.shield) {
       this.shield = false;
       this.invincible = PLAYER.invincibleTime;
       return 'shieldBreak';
+    }
+    if (this.feather) {
+      this.feather = false;
+      this.alive = true;
+      this.invincible = POWERUP.feather.invincible;
+      return 'phoenix';
     }
     this.alive = false;
     return 'dead';

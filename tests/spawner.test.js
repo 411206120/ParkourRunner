@@ -14,18 +14,20 @@ import {
   pickPowerup,
 } from '../src/game/spawner.js';
 
-test('PATTERNS 結構完整：28 種圖樣都有合法障礙物、金幣與所屬區域', () => {
+test('PATTERNS 結構完整：40 種圖樣都有合法障礙物、金幣與所屬區域', () => {
   assert.deepEqual([...PATTERN_IDS].sort(), [
     'bog', 'ceilingPit', 'ceilingSpike', 'ceilingWall', 'doubleCeilingSpike', 'doubleSpike', 'drone',
-    'gantry', 'gate', 'geyser', 'geyserRun', 'icefall', 'icicle', 'iciclePair', 'laserGate', 'log', 'logJam',
-    'logVines', 'pit', 'sandstorm', 'spike', 'splitSpike', 'squeeze', 'swingHook', 'trapPit',
+    'gantry', 'gate', 'geyser', 'geyserRun', 'icefall', 'icicle', 'iciclePair', 'laserGate',
+    'lavaArch', 'lavaFissure', 'lavaHook', 'lavaSpikeRun', 'lavaSpire', 'lavaTwin', 'log', 'logJam',
+    'logVines', 'pit', 'sandstorm', 'spike', 'splitSpike', 'squeeze', 'stormGeyser', 'stormLaser',
+    'stormLogs', 'stormPit', 'stormTower', 'stormVines', 'swingHook', 'trapPit',
     'tripleSpike', 'vines', 'wall',
   ]);
   for (const id of PATTERN_IDS) {
     const p = PATTERNS[id];
     assert.equal(typeof p.label, 'string');
     assert.ok(Array.isArray(p.zones) && p.zones.length >= 1, `${id} 要指定會出現的背景區域`);
-    assert.ok(p.zones.every((z) => Number.isInteger(z) && z >= 0 && z <= 3));
+    assert.ok(p.zones.every((z) => Number.isInteger(z) && z >= 0 && z <= 5));
     const built = p.build(1000);
     assert.ok(built.obstacles.length >= 1, `${id} 應有障礙物`);
     assert.ok(built.coins.length >= 1, `${id} 應有金幣`);
@@ -46,24 +48,26 @@ test('PATTERNS 結構完整：28 種圖樣都有合法障礙物、金幣與所�
   }
 });
 
-test('分區專屬：每個背景有自己的障礙圖樣，尖刺四區通用', () => {
-  // 基本尖刺（單／雙）四區通用
-  for (const z of [0, 1, 2, 3]) {
+test('分區專屬：每個背景有自己的障礙圖樣，尖刺六區通用', () => {
+  // 基本尖刺（單／雙／三連）六區通用
+  for (const z of [0, 1, 2, 3, 4, 5]) {
     assert.ok(allowedPatterns(1, z).includes('spike'));
     assert.ok(allowedPatterns(1, z).includes('doubleSpike'));
     assert.ok(allowedPatterns(1, z).includes('tripleSpike'));
   }
-  // 各區專屬（含第五版的四種地圖環境陷阱）
+  // 各區專屬（含第五版的四種地圖環境陷阱、第九版火山與雷雲各 6 種圖樣）
   const exclusive = {
     0: ['drone', 'wall', 'ceilingSpike', 'doubleCeilingSpike', 'swingHook', 'gate', 'gantry'],
     1: ['pit', 'geyser', 'geyserRun', 'ceilingWall', 'trapPit', 'splitSpike', 'sandstorm'],
     2: ['vines', 'log', 'logJam', 'logVines', 'ceilingPit', 'bog'],
     3: ['laserGate', 'icicle', 'iciclePair', 'squeeze', 'icefall'],
+    4: ['lavaArch', 'lavaTwin', 'lavaFissure', 'lavaHook', 'lavaSpire', 'lavaSpikeRun'],
+    5: ['stormLaser', 'stormPit', 'stormGeyser', 'stormTower', 'stormLogs', 'stormVines'],
   };
   for (const [zoneStr, ids] of Object.entries(exclusive)) {
     const zone = Number(zoneStr);
     for (const id of ids) {
-      for (const other of [0, 1, 2, 3]) {
+      for (const other of [0, 1, 2, 3, 4, 5]) {
         if (other === zone) assert.ok(allowedPatterns(1, other).includes(id), `${id} 應出現在第 ${zone} 區`);
         else assert.ok(!allowedPatterns(1, other).includes(id), `${id} 不應出現在第 ${other} 區`);
       }
@@ -75,6 +79,11 @@ test('分區專屬：每個背景有自己的障礙圖樣，尖刺四區通用',
   assert.deepEqual([...allowedPatterns(1, 1)].sort(), ['ceilingWall', 'doubleSpike', 'geyser', 'geyserRun', 'pit', 'sandstorm', 'spike', 'splitSpike', 'trapPit', 'tripleSpike']);
   assert.deepEqual([...allowedPatterns(1, 2)].sort(), ['bog', 'ceilingPit', 'doubleSpike', 'log', 'logJam', 'logVines', 'spike', 'tripleSpike', 'vines']);
   assert.deepEqual([...allowedPatterns(1, 3)].sort(), ['doubleSpike', 'icefall', 'icicle', 'iciclePair', 'laserGate', 'spike', 'squeeze', 'tripleSpike']);
+  assert.deepEqual([...allowedPatterns(1, 4)].sort(), ['doubleSpike', 'lavaArch', 'lavaFissure', 'lavaHook', 'lavaSpikeRun', 'lavaSpire', 'lavaTwin', 'spike', 'tripleSpike']);
+  assert.deepEqual([...allowedPatterns(1, 5)].sort(), ['doubleSpike', 'spike', 'stormGeyser', 'stormLaser', 'stormLogs', 'stormPit', 'stormTower', 'stormVines', 'tripleSpike']);
+  // 第 5、6 區剛進場（d = 0）時只有通用尖刺
+  assert.deepEqual(allowedPatterns(0, 4), ['spike', 'doubleSpike']);
+  assert.deepEqual(allowedPatterns(0, 5), ['spike', 'doubleSpike']);
 });
 
 test('圖樣解鎖門檻：各區新圖樣依難度逐步解鎖', () => {
@@ -130,6 +139,32 @@ test('圖樣解鎖門檻：各區新圖樣依難度逐步解鎖', () => {
   assert.ok(allowedPatterns(0.4, 3).includes('squeeze'));
   assert.ok(!allowedPatterns(0.41, 3).includes('iciclePair'));
   assert.ok(allowedPatterns(0.42, 3).includes('iciclePair'));
+  // 熔岩火山（第 5 區，zone 4）
+  assert.ok(!allowedPatterns(0.05, 4).includes('lavaArch'));
+  assert.ok(allowedPatterns(0.06, 4).includes('lavaArch'));
+  assert.ok(!allowedPatterns(0.13, 4).includes('lavaTwin'));
+  assert.ok(allowedPatterns(0.14, 4).includes('lavaTwin'));
+  assert.ok(!allowedPatterns(0.19, 4).includes('lavaFissure'));
+  assert.ok(allowedPatterns(0.2, 4).includes('lavaFissure'));
+  assert.ok(!allowedPatterns(0.23, 4).includes('lavaHook'));
+  assert.ok(allowedPatterns(0.24, 4).includes('lavaHook'));
+  assert.ok(!allowedPatterns(0.39, 4).includes('lavaSpire'));
+  assert.ok(allowedPatterns(0.4, 4).includes('lavaSpire'));
+  assert.ok(!allowedPatterns(0.41, 4).includes('lavaSpikeRun'));
+  assert.ok(allowedPatterns(0.42, 4).includes('lavaSpikeRun'));
+  // 雷電雲海（第 6 區，zone 5）
+  assert.ok(!allowedPatterns(0.05, 5).includes('stormPit'));
+  assert.ok(allowedPatterns(0.06, 5).includes('stormPit'));
+  assert.ok(!allowedPatterns(0.07, 5).includes('stormVines'));
+  assert.ok(allowedPatterns(0.08, 5).includes('stormVines'));
+  assert.ok(!allowedPatterns(0.09, 5).includes('stormLaser'));
+  assert.ok(allowedPatterns(0.1, 5).includes('stormLaser'));
+  assert.ok(!allowedPatterns(0.11, 5).includes('stormGeyser'));
+  assert.ok(allowedPatterns(0.12, 5).includes('stormGeyser'));
+  assert.ok(!allowedPatterns(0.11, 5).includes('stormTower'));
+  assert.ok(allowedPatterns(0.12, 5).includes('stormTower'));
+  assert.ok(!allowedPatterns(0.41, 5).includes('stormLogs'));
+  assert.ok(allowedPatterns(0.42, 5).includes('stormLogs'));
 });
 
 test('pickPattern 取樣分佈合理：只抽目前區域的圖樣、高難度圖樣會出現', () => {
@@ -179,12 +214,26 @@ test('pickPattern 取樣分佈合理：只抽目前區域的圖樣、高難度�
   }
   assert.equal(snow.geyser ?? 0, 0);
   assert.equal(snow.log ?? 0, 0);
+
+  const volcano = sample(1, 4);
+  for (const id of ['lavaArch', 'lavaTwin', 'lavaFissure', 'lavaHook', 'lavaSpire', 'lavaSpikeRun', 'spike', 'doubleSpike', 'tripleSpike']) {
+    assert.ok((volcano[id] ?? 0) > 150, `熔岩火山應抽得到 ${id}（實際 ${volcano[id]}）`);
+  }
+  assert.equal(volcano.stormLaser ?? 0, 0);
+  assert.equal(volcano.icefall ?? 0, 0);
+
+  const thunder = sample(1, 5);
+  for (const id of ['stormLaser', 'stormPit', 'stormGeyser', 'stormTower', 'stormLogs', 'stormVines']) {
+    assert.ok((thunder[id] ?? 0) > 150, `雷電雲海應抽得到 ${id}（實際 ${thunder[id]}）`);
+  }
+  assert.equal(thunder.lavaArch ?? 0, 0);
+  assert.equal(thunder.swingHook ?? 0, 0);
 });
 
 test('pickPattern 同種子可重現', () => {
   const seq = (seed) => {
     const rng = mulberry32(seed);
-    return Array.from({ length: 40 }, (_, i) => pickPattern(rng, 0.6, i % 4));
+    return Array.from({ length: 60 }, (_, i) => pickPattern(rng, 0.6, i % 6));
   };
   assert.deepEqual(seq(7), seq(7));
   assert.notDeepEqual(seq(7), seq(8));
@@ -231,7 +280,7 @@ test('生成間隔（以時間計）落在設計範圍內，大型陷阱會額�
     const times = [];
     for (let i = 0; i < 120 * 90; i++) {
       const before = spawner.spawnedCount;
-      spawner.update(dt, speed, difficulty, { zone: i % 4 });
+      spawner.update(dt, speed, difficulty, { zone: i % 6 });
       travel += speed * dt;
       if (spawner.spawnedCount > before) {
         if (lastSpawnTravel !== null) times.push((travel - lastSpawnTravel) / speed);
@@ -379,11 +428,11 @@ test('canSpawnPowerup 為 false 時不會生成道具', () => {
   }
 });
 
-test('道具池依區域層級解鎖：七種道具分三階段解鎖，後期全部都會出現', () => {
+test('道具池依區域層級解鎖：八種道具分三階段解鎖，後期全部都會出現', () => {
   assert.deepEqual([...allowedPowerups(0)].sort(), ['shield', 'spring']);
   assert.deepEqual([...allowedPowerups(1)].sort(), ['dash', 'double', 'magnet', 'shield', 'slow', 'spring']);
   assert.deepEqual([...allowedPowerups(1, ['shield'])].sort(), ['dash', 'double', 'magnet', 'slow', 'spring']);
-  assert.deepEqual([...allowedPowerups(2)].sort(), ['dash', 'double', 'magnet', 'shield', 'slow', 'spring', 'star']);
+  assert.deepEqual([...allowedPowerups(2)].sort(), ['dash', 'double', 'feather', 'magnet', 'shield', 'slow', 'spring', 'star']);
   assert.deepEqual(allowedPowerups(0, ['shield', 'spring']), [], '封鎖護盾與彈簧鞋後第 0 區無道具可生成');
   assert.equal(pickPowerup(mulberry32(1), 0, ['shield', 'spring']), null);
   assert.equal(POWERUP_TYPES.shield.minZone, 0);
@@ -393,23 +442,25 @@ test('道具池依區域層級解鎖：七種道具分三階段解鎖，後期�
   assert.equal(POWERUP_TYPES.double.minZone, 1);
   assert.equal(POWERUP_TYPES.dash.minZone, 1);
   assert.equal(POWERUP_TYPES.star.minZone, 2);
+  assert.equal(POWERUP_TYPES.feather.minZone, 2);
+  assert.equal(POWERUP_TYPES.feather.label, '不死鳥之羽');
 
-  // Spawner 在層級 2 的區域跑 180 秒（道具已稀有化，需要更長時間），六種未封鎖的道具都應出現
+  // Spawner 在層級 2 的區域跑 360 秒（道具已稀有化），七種未封鎖的道具都應出現
   const spawner = new Spawner(mulberry32(77));
   const counts = {};
-  for (let i = 0; i < 120 * 180; i++) {
+  for (let i = 0; i < 120 * 360; i++) {
     const out = spawner.update(1 / 120, 600, 0.6, { canSpawnPowerup: true, zone: 2, zoneLevel: 2, blockedPowerups: ['shield'] });
     for (const p of out.powerups) {
       assert.notEqual(p.type, 'shield', '被封鎖的類型不應生成');
       counts[p.type] = (counts[p.type] ?? 0) + 1;
     }
   }
-  for (const id of ['spring', 'magnet', 'slow', 'double', 'dash', 'star']) {
+  for (const id of ['spring', 'magnet', 'slow', 'double', 'dash', 'star', 'feather']) {
     assert.ok((counts[id] ?? 0) > 0, `${id} 應出現，實際 ${JSON.stringify(counts)}`);
   }
   assert.equal(counts.shield ?? 0, 0);
 
-  // 權重取樣：七種都抽得到、護盾最多、無敵星最少
+  // 權重取樣：八種都抽得到、護盾最多、不死鳥之羽最少
   const rng = mulberry32(12345);
   const dist = {};
   for (let i = 0; i < 7000; i++) {
@@ -417,9 +468,9 @@ test('道具池依區域層級解鎖：七種道具分三階段解鎖，後期�
     dist[id] = (dist[id] ?? 0) + 1;
   }
   for (const id of POWERUP_IDS) assert.ok((dist[id] ?? 0) > 300, `${id} 應有一定比例，實際 ${dist[id]}`);
-  assert.ok(dist.shield > dist.spring && dist.spring > dist.star, `權重順序應為護盾 > 彈簧鞋 > 無敵星，實際 ${JSON.stringify(dist)}`);
+  assert.ok(dist.shield > dist.spring && dist.spring > dist.star && dist.star > dist.feather, `權重順序應為護盾 > 彈簧鞋 > 無敵星 > 不死鳥之羽，實際 ${JSON.stringify(dist)}`);
   assert.ok(dist.dash > dist.star, `衝刺暴走權重應高於無敵星，實際 ${JSON.stringify(dist)}`);
-  assert.deepEqual([...POWERUP_IDS].sort(), ['dash', 'double', 'magnet', 'shield', 'slow', 'spring', 'star']);
+  assert.deepEqual([...POWERUP_IDS].sort(), ['dash', 'double', 'feather', 'magnet', 'shield', 'slow', 'spring', 'star']);
 });
 
 test('需要壓扁的障礙（無人機／垂掛荊棘／雷射閘）：站立會撞到、壓扁可淨空、倒立可從上方躲過', () => {
@@ -575,4 +626,39 @@ test('極光雪原：冰柱、雙冰柱與冰壁夾層', () => {
   assert.equal(tall.h, OBSTACLE.beamTall.h);
   assert.equal(sq.obstacles.filter((x) => x.type === 'ceilingSpike').length, 2);
   assert.ok(sq.coins.every((c) => c.y > GROUND_Y - 40), '夾層下方是貼地金幣（↓ 壓扁拿）');
+});
+
+
+test('第九版新區域圖樣：熔岩火山全是天花板路線、雷電雲海全是地面路線', () => {
+  const lavaIds = ['lavaArch', 'lavaTwin', 'lavaFissure', 'lavaHook', 'lavaSpire', 'lavaSpikeRun'];
+  const stormIds = ['stormLaser', 'stormPit', 'stormGeyser', 'stormTower', 'stormLogs', 'stormVines'];
+  for (const id of lavaIds) {
+    assert.deepEqual(PATTERNS[id].zones, [4], `${id} 只屬於熔岩火山`);
+    const { obstacles, coins } = PATTERNS[id].build(800);
+    assert.ok(obstacles.length >= 1);
+    for (const o of obstacles) {
+      assert.ok(['ceilingSpike', 'ceilingWall', 'ceilingPit', 'swing'].includes(o.type), `${id} 的障礙只能是天花板類型（實際 ${o.type}）`);
+      if (o.type !== 'swing') assert.ok(o.y <= CEILING_Y, `${id} 的障礙從天花板垂下`);
+    }
+    assert.ok(coins.every((c) => c.y >= GROUND_Y - 380 && c.y <= GROUND_Y - 220), `${id} 的金幣在倒立跳躍弧線上（倒立跳躍可吃）`);
+  }
+  for (const id of stormIds) {
+    assert.deepEqual(PATTERNS[id].zones, [5], `${id} 只屬於雷電雲海`);
+    const { obstacles, coins } = PATTERNS[id].build(800);
+    assert.ok(obstacles.length >= 1);
+    for (const o of obstacles) {
+      assert.ok(['laserGate', 'pit', 'geyser', 'wall', 'log', 'vines'].includes(o.type), `${id} 的障礙只能是地面可解的類型（實際 ${o.type}）`);
+      if (o.type !== 'pit') assert.ok(o.y + o.h <= GROUND_Y, `${id} 的障礙不超過地面`);
+    }
+    assert.ok(coins.every((c) => c.y < GROUND_Y), `${id} 的金幣都在地面上方可收集`);
+  }
+  // 擺盪吊鉤（火山）與擺盪吊鉤（港灣）相同幾何，但屬於不同區域
+  const hook = PATTERNS.lavaHook.build(1000).obstacles[0];
+  assert.equal(hook.type, 'swing');
+  assert.equal(hook.anchorCx, 1100);
+  // 火山岩柱（lavaSpire）230px 岩柱：倒立單跳 212px 不夠、倒立二段跳 378px 可過
+  const spire = PATTERNS.lavaSpire.build(1000).obstacles[0];
+  assert.equal(spire.type, 'ceilingWall');
+  assert.equal(spire.h, OBSTACLE.ceilingWall.h);
+  assert.equal(spire.y, CEILING_Y);
 });

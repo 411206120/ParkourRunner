@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CEILING_Y, GROUND_Y, PLAYER } from '../src/config.js';
+import { CEILING_Y, GROUND_Y, PLAYER, POWERUP } from '../src/config.js';
 import { Player } from '../src/game/player.js';
 
 const DT = 1 / 120;
@@ -386,6 +386,28 @@ test('衝刺暴走：期間 takeHit() 回傳 ignored（無敵），效果結束�
   assert.equal(p.dash, 0);
   assert.equal(p.takeHit(), 'dead');
   assert.equal(p.alive, false);
+});
+
+test('不死鳥之羽：致命一擊時消耗羽毛原地重生並獲得 1.6 秒無敵；護盾優先於羽毛；重生後再受擊才會死', () => {
+  const p = new Player();
+  assert.equal(p.feather, false, '預設沒有不死鳥之羽');
+  p.feather = true;
+  p.shield = true;
+  assert.equal(p.takeHit(), 'shieldBreak');
+  assert.equal(p.shield, false);
+  assert.equal(p.feather, true, '護盾先擋一次，羽毛保留');
+  p.invincible = 0;
+  assert.equal(p.takeHit(), 'phoenix');
+  assert.equal(p.alive, true);
+  assert.equal(p.feather, false, '羽毛被消耗');
+  assert.ok(Math.abs(p.invincible - POWERUP.feather.invincible) < 1e-9, '重生後無敵 1.6 秒');
+  assert.equal(p.takeHit(), 'ignored', '重生無敵期間不再受傷');
+  run(p, POWERUP.feather.invincible + 0.05);
+  assert.equal(p.invincible, 0);
+  assert.equal(p.takeHit(), 'dead');
+  assert.equal(p.alive, false);
+  p.reset();
+  assert.equal(p.feather, false, 'reset 會清掉羽毛');
 });
 
 test('彈簧鞋：生效時可三段跳（空中多一次跳躍），第四次無效；效果結束後恢復二段跳', () => {

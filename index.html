@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <meta name="theme-color" content="#07051a">
-  <meta name="description" content="霓虹跑酷 NEON RUNNER：以 HTML5 Canvas 製作的霓虹風格無限跑酷遊戲。按 ↑ 上天花板倒立、↓ 落地壓扁、Space 跳躍，挑戰最高分！">
+  <meta name="description" content="霓虹跑酷 NEON RUNNER：以 HTML5 Canvas 製作的霓虹風格無限跑酷遊戲。六區景色（含只能走天花板的熔岩火山、只能待地面的雷電雲海），按 ↑ 上天花板倒立、↓ 落地壓扁、Space 跳躍，挑戰最高分！">
   <title>霓虹跑酷 NEON RUNNER</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230b0a2a'/%3E%3Cpath d='M18 80 L38 28 L52 60 L64 42 L84 80 Z' fill='%235cf6ff'/%3E%3Ccircle cx='70' cy='24' r='8' fill='%23ff4fd8'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
@@ -30,6 +30,7 @@
             <span id="hud-double" class="hud-buff buff-double hidden">金幣×2 <b>8.0</b>s</span>
             <span id="hud-dash" class="hud-buff buff-dash hidden">衝刺 <b>4.0</b>s</span>
             <span id="hud-fever" class="hud-buff buff-fever hidden">狂熱×2 <b>6.0</b>s</span>
+            <span id="hud-feather" class="hud-buff buff-feather hidden">不死鳥之羽</span>
           </div>
         </div>
         <div class="hud-group hud-right">
@@ -46,7 +47,7 @@
             <p class="eyebrow">HTML5 CANVAS · ENDLESS RUNNER</p>
             <h1 class="title"><span class="title-neon">霓虹</span><span class="title-run">跑酷</span></h1>
             <p class="subtitle">NEON RUNNER</p>
-            <p class="tagline">穿越月夜港灣、暮色沙丘、霧之森林與極光雪原，每 1,200 公尺換一座風景；<br>按 ↑ 上天花板倒立、↓ 落地壓扁、Space 跳躍，四區各有專屬障礙等你挑戰！</p>
+            <p class="tagline">六區風景每 1,200 公尺換一座：月夜港灣、暮色沙丘、霧之森林、極光雪原、熔岩火山、雷電雲海；<br>按 ↑ 上天花板、↓ 落地壓扁、Space 跳躍——火山只能走天花板、雷雲只能待地面！</p>
             <div class="menu-actions">
               <button id="btn-start" class="btn btn-primary" type="button">開始跑酷 <span class="key-hint">Space</span></button>
               <button id="btn-shop" class="btn btn-shop" type="button">金幣商店</button>
@@ -83,16 +84,17 @@
                 <div><strong>音效開關</strong><span>安靜地跑也可以</span></div>
               </li>
             </ul>
-            <p class="howto-note">每 1,200 公尺換一區：四區各有專屬障礙與<b>環境陷阱</b>（沙塵暴只能 ↑ 倒立、冰瀑只能 ↓ 壓扁）。連擊 20 觸發「<b>金幣狂熱 ×2</b>」、貼身閃過「<b>極限閃避 +15</b>」、吃到<b>衝刺暴走</b>無敵向前衝！<b>金幣</b>可在商店買永久升級，或在 GAME OVER 時<b>復活</b>！</p>
+            <p class="howto-note">六區各有專屬障礙與<b>環境陷阱</b>：<b>熔岩火山</b>地面是岩漿、只能走天花板；<b>雷電雲海</b>天花板帶電、只能待地面！連擊 20 觸發「<b>金幣狂熱 ×2</b>」、貼身閃過「<b>極限閃避 +15</b>」、<b>衝刺暴走</b>無敵向前衝、<b>不死鳥之羽</b>替你擋一次死亡；<b>金幣</b>可買升級或復活！</p>
             <div class="legend">
               <span><i class="dot dot-ceil"></i>港灣：吊鉤尖刺／擺盪吊鉤／輸送帶（↓ 或 ↑）</span>
               <span><i class="dot dot-spike"></i>沙丘：流沙坑／沙暴噴柱；沙塵暴只能 ↑ 倒立</span>
               <span><i class="dot dot-wall"></i>森林：滾木／荊棘／泥沼（跳過）；樹冠缺口</span>
               <span><i class="dot dot-ceil"></i>雪原：冰柱／雷射閘；冰瀑只能 ↓ 壓扁</span>
-              <span><i class="dot dot-spike"></i>尖刺／流沙坑：跳或按 ↑</span>
+              <span><i class="dot dot-lava"></i>火山：地面岩漿！只能 ↑ 走天花板（裂縫／岩柱倒立跳）</span>
+              <span><i class="dot dot-storm"></i>雷雲：天花板帶電！只能待地面（電閘／藤蔓 ↓ 壓扁）</span>
+              <span><i class="dot dot-spike"></i>尖刺／流沙坑：跳或 ↑　·　貨櫃／岩壁：↑ 或二段跳</span>
               <span><i class="dot dot-drone"></i>無人機／荊棘／雷射閘／低樑：↓ 壓扁</span>
-              <span><i class="dot dot-wall"></i>貨櫃／岩壁：↑ 上天花板或二段跳</span>
-              <span><i class="dot dot-shield"></i>稀有道具：護盾・彈簧鞋・磁鐵・沙漏・雙倍金幣・無敵星・衝刺暴走</span>
+              <span><i class="dot dot-shield"></i>稀有道具：護盾・彈簧鞋・磁鐵・沙漏・雙倍金幣・衝刺・無敵星・不死鳥之羽</span>
             </div>
           </aside>
         </div>
@@ -153,6 +155,7 @@
       <div id="zone-toast" class="zone-toast hidden" role="status">
         <span class="zone-toast-label">進入新區域</span>
         <strong id="zone-toast-name">暮色沙丘</strong>
+        <p id="zone-toast-hint" class="zone-toast-hint hidden"></p>
       </div>
 
       <!-- 觸控按鈕（僅觸控裝置、遊玩中顯示） -->

@@ -156,6 +156,7 @@ export const TUNNEL = {
 
 // ====================================================================
 // 第十一版：角色時裝（金幣商店兌換，只改外觀，不影響能力與公平性）
+// 第十二版：金幣價格全面調漲（時裝 900／1,100／1,300／1,800 金幣）
 // ====================================================================
 // palette：suit[上,中,下漸層]、limb 前肢、limbBack 後肢、scarf 圍巾、
 //          stripe 胸前發光條、head 頭盔、visor 面罩、eye 護目鏡。
@@ -165,19 +166,19 @@ export const SKINS = [
     palette: { suit: ['#b6ebf1', '#72cfdd', '#4a9dbb'], limb: '#e8f2f4', limbBack: '#a7c6d0', scarf: '#e07a9f', stripe: '#f0a86a', head: '#e9f4f6', visor: '#0e1a2a', eye: '#8fd8e4' },
   },
   {
-    id: 'phoenix', name: '熾焰鳳凰', desc: '烈焰橘紅跑裝＋金黃圍巾，像不死鳥一樣衝刺', price: 260,
+    id: 'phoenix', name: '熾焰鳳凰', desc: '烈焰橘紅跑裝＋金黃圍巾，像不死鳥一樣衝刺', price: 900,
     palette: { suit: ['#ffe2a6', '#ff9a5c', '#c8422e'], limb: '#fff0d8', limbBack: '#f0b07a', scarf: '#ffd166', stripe: '#fff1c9', head: '#fff3df', visor: '#3a1410', eye: '#ffd166' },
   },
   {
-    id: 'aurora', name: '極光精靈', desc: '薄荷極光跑裝＋薰衣草紫圍巾，冷冷地發光', price: 300,
+    id: 'aurora', name: '極光精靈', desc: '薄荷極光跑裝＋薰衣草紫圍巾，冷冷地發光', price: 1100,
     palette: { suit: ['#d7fff2', '#74e6c6', '#2b9e9a'], limb: '#e6fff8', limbBack: '#8fd9cc', scarf: '#c3b0ff', stripe: '#eaffff', head: '#f0fffb', visor: '#0d2b2e', eye: '#b8fff0' },
   },
   {
-    id: 'midnight', name: '午夜忍者', desc: '深藍夜色跑裝＋霓虹綠圍巾，低調又銳利', price: 340,
+    id: 'midnight', name: '午夜忍者', desc: '深藍夜色跑裝＋霓虹綠圍巾，低調又銳利', price: 1300,
     palette: { suit: ['#5b6bd6', '#2a328a', '#151a4a'], limb: '#aab4ee', limbBack: '#6c77bd', scarf: '#7dffb0', stripe: '#9ff7ff', head: '#c8d2ff', visor: '#070a1f', eye: '#7dffb0' },
   },
   {
-    id: 'legend', name: '黃金傳說', desc: '閃耀金黃跑裝＋純白圍巾，傳說跑者的象徵', price: 480,
+    id: 'legend', name: '黃金傳說', desc: '閃耀金黃跑裝＋純白圍巾，傳說跑者的象徵', price: 1800,
     palette: { suit: ['#fff7d1', '#ffd45e', '#c98a1e'], limb: '#fff3cf', limbBack: '#e6bd77', scarf: '#ffffff', stripe: '#fffbe8', head: '#fffbe8', visor: '#3d2a09', eye: '#ffd45e' },
   },
 ];
@@ -221,18 +222,54 @@ export const GRAZE = {
   bonus: 15,
 };
 
-// 第八版：金幣的用途——局內復活（同一局第 1 次 50 金幣、第 2 次 100 金幣，每局最多 2 次）
+// 第八版：金幣的用途——局內復活（第十一版 50／100；第十二版調漲為 200／400，每局最多 2 次）
 export const REVIVE = {
-  costs: [50, 100],
+  costs: [200, 400],
   invincible: 2.2, // 復活後無敵秒數（可安全穿過撞死你的障礙）
 };
 
-// 第八版：金幣的用途——商店永久升級（每項限購一次，存於 localStorage）
+// 第八版：金幣的用途——商店永久升級（每項限購一次，存於 localStorage；第十二版價格調漲）
 export const SHOP_ITEMS = [
-  { id: 'startShield', name: '開局護盾', desc: '每局開局自帶護盾（可擋一次撞擊）', price: 120 },
-  { id: 'magnetPlus', name: '磁鐵強化', desc: '磁鐵持續時間 7 秒 → 10 秒', price: 150 },
-  { id: 'feverPlus', name: '狂熱延長', desc: '金幣狂熱持續時間 6 秒 → 8 秒', price: 180 },
+  { id: 'startShield', name: '開局護盾', desc: '每局開局自帶護盾（可擋一次撞擊）', price: 500 },
+  { id: 'magnetPlus', name: '磁鐵強化', desc: '磁鐵持續時間 7 秒 → 10 秒', price: 650 },
+  { id: 'feverPlus', name: '狂熱延長', desc: '金幣狂熱持續時間 6 秒 → 8 秒', price: 800 },
 ];
+
+// ====================================================================
+// 第十二版：天賦系統——金幣的第二個長期去處（六種天賦、每種 5 級、逐級變貴）
+// 天賦只增加能力與容錯，不改變既有關卡的可行解法（19 項公平性模擬不受影響）。
+// ====================================================================
+export const TALENT = {
+  maxLevel: 5,
+  costs: [200, 400, 700, 1100, 1600], // 升到 Lv.1..Lv.5 的價格（每項天賦相同，全部滿級 4,000）
+  ids: ['greed', 'wealth', 'combo', 'fever', 'luck', 'haggle'],
+  greedRadiusPerLevel: 36, // 聚寶磁場：被動吸引半徑（px／級；Lv.5 = 180px）
+  greedPull: 520, // 聚寶磁場：每秒把金幣拉近的距離（px/s）
+  wealthPerLevel: 2, // 點石成金：每枚金幣額外分數（分／級；Lv.5 = 每枚 20 分）
+  comboPerLevel: 0.25, // 連擊大師：連擊維持時間（秒／級；Lv.5 = 4.25 秒）
+  feverPerLevel: 0.5, // 狂熱續航：金幣狂熱持續時間（秒／級；Lv.5 = +2.5 秒）
+  luckPerLevel: 0.06, // 幸運星：道具生成間隔縮短比例（／級；Lv.5 = −30%）
+  hagglePerLevel: 0.08, // 復活談判：復活費用折扣（／級；Lv.5 = −40%）
+};
+
+// 天賦清單（順序即商店顯示順序）；value(level) 回傳「目前等級的效果文字」
+export const TALENTS = [
+  { id: 'greed', name: '聚寶磁場', glyph: '磁', color: '#5cf6ff', desc: '被動吸引附近金幣（不必碰到也能吸過來）', per: '吸引半徑 +36px／級', value: (lv) => `${TALENT.greedRadiusPerLevel * lv}px` },
+  { id: 'wealth', name: '點石成金', glyph: '金', color: '#ffe66d', desc: '每枚金幣額外分數，撿金幣更划算', per: '每枚金幣 +2 分／級', value: (lv) => `+${TALENT.wealthPerLevel * lv} 分` },
+  { id: 'combo', name: '連擊大師', glyph: '連', color: '#7dffb0', desc: '連擊維持時間更長，更不容易中斷', per: '連擊維持 +0.25 秒／級', value: (lv) => `+${TALENT.comboPerLevel * lv} 秒` },
+  { id: 'fever', name: '狂熱續航', glyph: '狂', color: '#ff7ac8', desc: '金幣狂熱持續更久（可與「狂熱延長」疊加）', per: '狂熱持續 +0.5 秒／級', value: (lv) => `+${TALENT.feverPerLevel * lv} 秒` },
+  { id: 'luck', name: '幸運星', glyph: '運', color: '#b7a6ff', desc: '稀有道具更快再次出現', per: '道具間隔 −6%／級', value: (lv) => `−${Math.round(TALENT.luckPerLevel * lv * 100)}% 間隔` },
+  { id: 'haggle', name: '復活談判', glyph: '活', color: '#ffb46b', desc: 'GAME OVER 用金幣復活更便宜', per: '復活費用 −8%／級', value: (lv) => `−${Math.round(TALENT.hagglePerLevel * lv * 100)}% 費用` },
+];
+
+// 第十二版：復活費用（套用「復活談判」天賦折扣，四捨五入到 10 金幣；used 為本局第幾次復活，0 起算）
+export function reviveCostFor(used, haggleLevel = 0) {
+  const base = REVIVE.costs[used];
+  if (base === undefined) return undefined;
+  const lv = Math.max(0, Math.min(TALENT.maxLevel, Math.floor(Number(haggleLevel) || 0)));
+  const factor = 1 - TALENT.hagglePerLevel * lv;
+  return Math.max(10, Math.round((base * factor) / 10) * 10);
+}
 
 export const SCORING = {
   distanceDivisor: 10, // 10 px = 1 公尺

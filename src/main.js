@@ -7,7 +7,7 @@ import { createStorage } from './core/storage.js';
 import { AudioManager } from './core/audio.js';
 import { MODE, World } from './game/world.js';
 import { ZONE_HINTS, ZONE_NAMES } from './game/zones.js';
-import { REVIVE, SHOP_ITEMS, SKINS } from './config.js';
+import { REVIVE, SHOP_ITEMS, SKINS, TALENTS, TALENT, reviveCostFor } from './config.js';
 import { Renderer } from './render/renderer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -59,6 +59,7 @@ const menuBest = $('menu-best');
 const menuCoins = $('menu-coins');
 const menuRuns = $('menu-runs');
 const menuSkin = $('menu-skin');
+const menuTalents = $('menu-talents');
 const recordBadge = $('record-badge');
 const overMessage = $('over-message');
 const overScore = $('over-score');
@@ -74,6 +75,7 @@ const btnShopClose = $('btn-shop-close');
 const shopCoins = $('shop-coins');
 const shopList = $('shop-list');
 const skinList = $('skin-list');
+const talentList = $('talent-list');
 const shopMsg = $('shop-msg');
 const btnRevive = $('btn-revive');
 const reviveNote = $('revive-note');
@@ -111,6 +113,11 @@ function refreshMeta() {
   if (menuSkin) {
     const wearing = SKINS.find((sk) => sk.id === state.skin) || SKINS[0];
     menuSkin.textContent = wearing.name;
+  }
+  if (menuTalents) {
+    // 第十二版：所有天賦的等級總和（例如 12／30）
+    const sum = TALENT.ids.reduce((acc, id) => acc + Math.max(0, Math.min(TALENT.maxLevel, state.talents[id] || 0)), 0);
+    menuTalents.textContent = `${sum}／${TALENT.ids.length * TALENT.maxLevel}`;
   }
   hudBest.textContent = state.bestScore.toLocaleString('zh-TW');
   btnMute.textContent = state.muted ? '♪ 關' : '♪ 開';
@@ -214,27 +221,44 @@ function updateHud() {
   }
 }
 
-// ---------- 商店與升級 ----------
-// 把存檔中已購買的永久升級套用到 World（每局開始或購買後呼叫）
+// ---------- 商店與升級／天賦／時裝 ----------
+// 把存檔中已購買的永久升級、天賦與時裝套用到 World（每局開始或購買後呼叫）
 function applyUpgrades() {
-  const owned = storage.getState().upgrades;
+  const state = storage.getState();
+  const owned = state.upgrades;
   world.setUpgrades({
     startShield: owned.includes('startShield'),
     magnetBonus: owned.includes('magnetPlus') ? 3 : 0,
     feverBonus: owned.includes('feverPlus') ? 2 : 0,
   });
+  // 第十二版：套用天賦等級（聚寶磁場、點石成金、連擊大師、狂熱續航、幸運星、復活談判）
+  world.setTalents(state.talents);
   // 第十一版：套用目前穿著的時裝（只影響外觀，不影響模擬）
-  world.setSkin(storage.getState().skin);
+  world.setSkin(state.skin);
+}
+
+// 第十二版：商店分頁（talents＝天賦／upgrades＝永久升級／skins＝角色時裝）
+let shopTab = 'talents';
+
+function setShopTab(tab) {
+  if (!['talents', 'upgrades', 'skins'].includes(tab)) return;
+  shopTab = tab;
+  for (const btn of document.querySelectorAll('#shop-tabs .shop-tab')) {
+    const on = btn.dataset.tab === tab;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  for (const el of [shopList, talentList, skinList]) {
+    if (el) el.classList.toggle('hidden', el.dataset.panel !== tab);
+  }
 }
 
 function renderShop(message = '') {
   const state = storage.getState();
   shopCoins.textContent = state.totalCoins.toLocaleString('zh-TW');
+
+  // （1）永久升級（每項限購一次）
   shopList.textContent = '';
-  const upHead = document.createElement('p');
-  upHead.className = 'shop-subhead';
-  upHead.textContent = '永久升級（每項限購一次）';
-  shopList.append(upHead);
   for (const item of SHOP_ITEMS) {
     const owned = state.upgrades.includes(item.id);
     const affordable = state.totalCoins >= item.price;
@@ -265,13 +289,75 @@ function renderShop(message = '') {
     row.append(info, buy);
     shopList.append(row);
   }
-  // 第十一版：角色時裝（只改外觀，不影響能力或公平性）
+
+  // （2）第十二版：天賦（六種天賦、每種 5 級、逐級變貴；只增加能力與容錯）
+  if (talentList) {
+    talentList.textContent = '';
+    for (const t of TALENTS) {
+      const level = Math.max(0, Math.min(TALENT.maxLevel, state.talents[t.id] || 0));
+      const maxed = level >= TALENT.maxLevel;
+      const cost = maxed ? 0 : TALENT.costs[level];
+      const affordable = !maxed && state.totalCoins >= cost;
+      const card = document.createElement('div');
+      card.className = `talent-card${maxed ? ' maxed' : ''}`;
+
+      const icon = document.createElement('span');
+      icon.className = 'talent-icon';
+      icon.textContent = t.glyph;
+      icon.style.color = t.color;
+      icon.style.borderColor = t.color;
+
+      const info = document.createElement('div');
+      info.className = 'talent-info';
+      const top = document.createElement('div');
+      top.className = 'talent-top';
+      const name = document.createElement('strong');
+      name.textContent = t.name;
+      const lv = document.createElement('em');
+      lv.className = 'talent-level';
+      lv.textContent = `Lv.${level}／${TALENT.maxLevel}`;
+      top.append(name, lv);
+      const pips = document.createElement('div');
+      pips.className = 'talent-pips';
+      for (let i = 0; i < TALENT.maxLevel; i++) {
+        const pip = document.createElement('i');
+        if (i < level) {
+          pip.classList.add('on');
+          pip.style.background = t.color;
+        }
+        pips.append(pip);
+      }
+      const desc = document.createElement('span');
+      desc.className = 'talent-desc';
+      desc.textContent = t.desc;
+      const effect = document.createElement('span');
+      effect.className = 'talent-effect';
+      effect.textContent = level > 0
+        ? `目前 ${t.value(level)}${maxed ? '' : ` → 下一級 ${t.value(level + 1)}`}`
+        : `${t.per}（Lv.1 ${t.value(1)}）`;
+      info.append(top, pips, desc, effect);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.id = t.id;
+      btn.className = `btn shop-buy talent-buy ${maxed ? 'btn-ghost' : affordable ? 'btn-revive' : 'btn-ghost'}`;
+      if (maxed) {
+        btn.textContent = '已滿級';
+        btn.disabled = true;
+      } else {
+        btn.textContent = `${cost} 金幣`;
+        btn.disabled = !affordable;
+        if (!affordable) btn.title = '金幣不足';
+        btn.addEventListener('click', () => buyTalentItem(t.id));
+      }
+      card.append(icon, info, btn);
+      talentList.append(card);
+    }
+  }
+
+  // （3）角色時裝（只改外觀，不影響能力或公平性）
   if (skinList) {
     skinList.textContent = '';
-    const head = document.createElement('p');
-    head.className = 'shop-subhead';
-    head.textContent = '角色時裝（只改外觀，不影響能力）';
-    skinList.append(head);
     for (const sk of SKINS) {
       const equipped = state.skin === sk.id;
       const owned = sk.id === 'default' || state.skins.includes(sk.id);
@@ -312,7 +398,34 @@ function renderShop(message = '') {
       skinList.append(row);
     }
   }
+
+  setShopTab(shopTab);
   shopMsg.textContent = message;
+}
+
+// 第十二版：用金幣升級天賦（逐級變貴；已滿級、金幣不足或非法 id 都不扣款）
+function buyTalentItem(id) {
+  const t = TALENTS.find((entry) => entry.id === id);
+  if (!t) return;
+  audio.unlock();
+  const before = storage.getState();
+  const level = Math.max(0, Math.min(TALENT.maxLevel, before.talents[id] || 0));
+  if (level >= TALENT.maxLevel) {
+    audio.play('ui');
+    renderShop(`天賦「${t.name}」已經滿級了！`);
+    return;
+  }
+  const cost = TALENT.costs[level];
+  const result = storage.buyTalent(id, cost, TALENT.maxLevel);
+  if (result.ok) {
+    applyUpgrades();
+    audio.play('buy');
+    refreshMeta();
+    renderShop(`已升級天賦「${t.name}」到 Lv.${level + 1}！${t.value(level + 1)}`);
+  } else {
+    audio.play('ui');
+    renderShop(result.reason === 'max' ? '這項天賦已經滿級了！' : '金幣不足，再跑幾局收集金幣吧！');
+  }
 }
 
 // 第十一版：用金幣兌換時裝（只改外觀；金幣不足、已擁有或非法 id 都不扣款）
@@ -438,7 +551,8 @@ function toggleMute() {
 // 更新結算面板上的復活按鈕與說明（錢包 = 存檔中可花用的金幣，已含本局入帳的金幣）
 function updateRevivePanel(summary, wallet) {
   const used = summary.revives;
-  const cost = REVIVE.costs[used];
+  const haggle = world.talents.haggle || 0;
+  const cost = reviveCostFor(used, haggle);
   if (cost === undefined) {
     btnRevive.classList.add('hidden');
     btnRevive.disabled = true;
@@ -449,7 +563,8 @@ function updateRevivePanel(summary, wallet) {
   btnRevive.classList.remove('hidden');
   btnRevive.disabled = !canAfford;
   btnRevive.textContent = canAfford ? `花 ${cost} 金幣復活（R）` : `復活需要 ${cost} 金幣`;
-  reviveNote.textContent = `本局第 ${used + 1} 次復活：${cost} 金幣（每局最多 ${REVIVE.costs.length} 次）· 復活後 ${REVIVE.invincible} 秒無敵`;
+  const haggleNote = haggle > 0 ? ` · 天賦折扣 −${Math.round(TALENT.hagglePerLevel * haggle * 100)}%` : '';
+  reviveNote.textContent = `本局第 ${used + 1} 次復活：${cost} 金幣（每局最多 ${REVIVE.costs.length} 次）${haggleNote} · 復活後 ${REVIVE.invincible} 秒無敵`;
 }
 
 function onGameOver() {
@@ -499,7 +614,7 @@ function onGameOver() {
 function reviveRun() {
   if (world.mode !== MODE.GAMEOVER || screen !== 'gameover') return;
   const summary = world.summary();
-  const cost = REVIVE.costs[summary.revives];
+  const cost = reviveCostFor(summary.revives, world.talents.haggle || 0);
   if (cost === undefined) return;
   const payment = storage.spendCoins(cost);
   if (!payment.ok) {
@@ -545,6 +660,14 @@ on(btnMute, 'click', toggleMute);
 on(btnMuteMenu, 'click', toggleMute);
 on(btnShop, 'click', openShop);
 on(btnShopClose, 'click', closeShop);
+for (const tabBtn of document.querySelectorAll('#shop-tabs .shop-tab')) {
+  on(tabBtn, 'click', () => {
+    audio.unlock();
+    audio.play('ui');
+    setShopTab(tabBtn.dataset.tab);
+    shopMsg.textContent = '';
+  });
+}
 on(btnRevive, 'click', reviveRun);
 
 // 觸控操作：左下「↑ 天花板」與「↓ 壓扁」點一下即可；右下「跳躍」按住可跳更高，空中再點可二段跳。

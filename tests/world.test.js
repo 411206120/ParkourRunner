@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BAIT, CEILING_Y, CHEST, COIN, COIN_RAIN, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SPEED, TUNNEL, ZONE } from '../src/config.js';
+import { BAIT, CEILING_Y, CHEST, COIN, COIN_RAIN, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, REVIVE, SCORING, SHOP_ITEMS, SKINS, SPEED, TALENT, TALENTS, TUNNEL, ZONE, reviveCostFor } from '../src/config.js';
 import { mulberry32 } from '../src/core/math.js';
 import { MODE, World, rankFor } from '../src/game/world.js';
 import { PATTERNS } from '../src/game/spawner.js';
@@ -1674,4 +1674,143 @@ test('第十一版：setSkin 只切換外觀、不影響模擬與結算，新局
   assert.equal(w.setSkin(null), 'default');
   assert.equal(w.setSkin(''), 'default');
   assert.equal(w.setSkin('aurora'), 'aurora');
+});
+
+test('第十二版：setTalents 限制 0–5 級、幸運星換算道具倍率，新局與 reset 都保留', () => {
+  const w = new World({ rng: mulberry32(21) });
+  assert.deepEqual(w.talents, { greed: 0, wealth: 0, combo: 0, fever: 0, luck: 0, haggle: 0 });
+  assert.equal(w.spawner.powerupScale, 1);
+  const t = w.setTalents({ greed: 3, wealth: 99, combo: -2, fever: 2.7, luck: 5, haggle: 'abc' });
+  assert.deepEqual(t, { greed: 3, wealth: 5, combo: 0, fever: 2, luck: 5, haggle: 0 });
+  assert.ok(Math.abs(w.spawner.powerupScale - 0.7) < 1e-9, '幸運星 Lv.5 → 道具間隔 ×0.7');
+  w.start();
+  assert.equal(w.talents.greed, 3, 'start() 不重置天賦');
+  w.reset();
+  assert.equal(w.talents.luck, 5, 'reset() 也保留（與升級、時裝同屬存檔）');
+  // setTalents 只更新有傳入的欄位
+  w.setTalents({ greed: 2 });
+  w.setTalents({});
+  assert.equal(w.talents.greed, 2);
+  assert.equal(w.talents.luck, 5);
+  // 全部歸零 → 倍率回到 1
+  w.setTalents({ greed: 0, wealth: 0, combo: 0, fever: 0, luck: 0, haggle: 0 });
+  assert.equal(w.spawner.powerupScale, 1);
+});
+
+test('第十二版：天賦「點石成金」每枚金幣額外 +2 分／級（Lv.5 每枚 20 分），金幣數不變', () => {
+  // Lv.5：吃一枚金幣，金幣數 +1、分數 +20（原本 +10）
+  const w = quietWorld(31);
+  w.setTalents({ wealth: 5 });
+  const pb = w.player.hitbox;
+  w.coins.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: COIN.radius, taken: false });
+  const before = w.score;
+  const events = w.update(DT, {});
+  assert.ok(events.some((e) => e.type === 'coin'));
+  assert.equal(w.coinCount, 1, '金幣數仍只 +1（只加分數）');
+  assert.equal(w.score - before, SCORING.coinValue + TALENT.wealthPerLevel * 5, 'Lv.5 每枚金幣 10 + 10 = 20 分');
+  assert.equal(w.score, w.meters + 1 * (SCORING.coinValue + 10) + w.bonusScore);
+
+  // Lv.2：每枚 +14 分
+  const w2 = quietWorld(31);
+  w2.setTalents({ wealth: 2 });
+  w2.coinCount = 20;
+  assert.equal(w2.score, w2.meters + 20 * (SCORING.coinValue + 4) + w2.bonusScore);
+
+  // 無天賦：維持每枚 10 分
+  const w3 = quietWorld(31);
+  w3.coinCount = 20;
+  assert.equal(w3.score, w3.meters + 20 * SCORING.coinValue + w3.bonusScore);
+});
+
+test('第十二版：天賦「連擊大師」延長連擊維持、「狂熱續航」延長金幣狂熱（可與商店升級疊加）', () => {
+  const w = quietWorld(32);
+  w.setTalents({ combo: 5, fever: 5 });
+  w.setUpgrades({ feverBonus: 2 }); // 商店升級「狂熱延長」+2 秒
+  const pb = w.player.hitbox;
+  const addCoin = () => {
+    w.coins.push({ x: pb.x + pb.w / 2, y: pb.y + pb.h / 2, r: COIN.radius, taken: false });
+    return w.update(DT, {});
+  };
+  addCoin();
+  assert.ok(Math.abs(w.comboTimer - (SCORING.comboWindow + 1.25)) < 1e-9, 'Lv.5 連擊維持 3.0 → 4.25 秒');
+  // 收滿 20 枚觸發狂熱：6 + 2（商店）+ 2.5（天賦）= 10.5 秒
+  for (let i = 0; i < 19; i++) addCoin();
+  assert.equal(w.fevers, 1);
+  assert.ok(Math.abs(w.fever - (FEVER.duration + 2 + 2.5)) < 0.05, '狂熱應為 10.5 秒');
+
+  // 無天賦時：連擊 3.0 秒、狂熱 6 秒
+  const base = quietWorld(32);
+  const pb2 = base.player.hitbox;
+  for (let i = 0; i < 20; i++) {
+    base.coins.push({ x: pb2.x + pb2.w / 2, y: pb2.y + pb2.h / 2, r: COIN.radius, taken: false });
+    base.update(DT, {});
+  }
+  assert.ok(base.comboTimer <= SCORING.comboWindow && base.comboTimer > SCORING.comboWindow - 0.05);
+  assert.ok(Math.abs(base.fever - FEVER.duration) < 0.05);
+});
+
+test('第十二版：天賦「聚寶磁場」被動吸引半徑 36px×等級內的金幣，半徑外不受影響', () => {
+  // 半徑 180px（Lv.5）：放在玩家右側 150px 的金幣會被吸近並最終收集
+  const w = quietWorld(41);
+  w.setTalents({ greed: 5 });
+  const pb = w.player.hitbox;
+  const cx = pb.x + pb.w / 2;
+  const cy = pb.y + pb.h / 2;
+  w.coins.push({ x: cx + 150, y: cy, r: COIN.radius, taken: false });
+  // 放一枚 260px 外的金幣（半徑外）做對照
+  w.coins.push({ x: cx + 260, y: cy, r: COIN.radius, taken: false });
+  const step = () => w.update(DT, {});
+  step();
+  const near = w.coins.find((c) => c.x > cx + 60);
+  const far = w.coins.find((c) => c.x > cx + 200);
+  // 一幀內：近幣除捲動外還被往左拉 520×dt ≈ 4.33px；遠幣只被捲動
+  const scroll = 500 * DT;
+  assert.ok(near.x < cx + 150 - scroll - 3, '半徑內金幣應被磁場拉近');
+  assert.ok(Math.abs((cx + 260 - scroll) - far.x) < 1.5, '半徑外金幣不被吸引');
+  // 持續 0.5 秒左右，近幣會被吸到玩家身上收集
+  let picked = false;
+  for (let i = 0; i < 90 && !picked; i++) {
+    const ev = step();
+    if (ev.some((e) => e.type === 'coin')) picked = true;
+  }
+  assert.equal(picked, true, 'Lv.5 聚寶磁場應能把 150px 外的金幣吸過來');
+  assert.equal(w.coinCount, 1);
+
+  // 無天賦：150px 外的金幣只會隨畫面捲動，不會被吸到（0.1 秒內不會被收集）
+  const w0 = quietWorld(41);
+  const pb0 = w0.player.hitbox;
+  w0.coins.push({ x: pb0.x + pb0.w / 2 + 150, y: pb0.y + pb0.h / 2, r: COIN.radius, taken: false });
+  let got = false;
+  for (let i = 0; i < 12; i++) {
+    if (w0.update(DT, {}).some((e) => e.type === 'coin')) got = true;
+  }
+  assert.equal(got, false, '無天賦時 150px 外的金幣不會被吸到');
+});
+
+test('第十二版：金幣價格調漲、復活談判折扣與天賦設定完整性', () => {
+  // 商店升級價格調漲（120／150／180 → 500／650／800）
+  assert.deepEqual(SHOP_ITEMS.map((it) => it.price), [500, 650, 800]);
+  // 時裝價格調漲（900／1,100／1,300／1,800）
+  assert.deepEqual(SKINS.slice(1).map((sk) => sk.price), [900, 1100, 1300, 1800]);
+  // 復活費用調漲（200／400）
+  assert.deepEqual(REVIVE.costs, [200, 400]);
+  // 六種天賦、每項 5 級、逐級變貴
+  assert.equal(TALENTS.length, 6);
+  assert.deepEqual(TALENTS.map((t) => t.id), TALENT.ids);
+  assert.equal(TALENT.maxLevel, 5);
+  assert.deepEqual(TALENT.costs, [200, 400, 700, 1100, 1600]);
+  for (let i = 1; i < TALENT.costs.length; i++) assert.ok(TALENT.costs[i] > TALENT.costs[i - 1], '天賦價格應逐級變貴');
+  for (const t of TALENTS) {
+    assert.equal(typeof t.value(0), 'string');
+    assert.equal(typeof t.value(5), 'string');
+  }
+  // 復活談判：每級 −8%，四捨五入到 10 金幣
+  assert.equal(reviveCostFor(0, 0), 200);
+  assert.equal(reviveCostFor(1, 0), 400);
+  assert.equal(reviveCostFor(0, 1), 180);
+  assert.equal(reviveCostFor(1, 1), 370);
+  assert.equal(reviveCostFor(0, 5), 120);
+  assert.equal(reviveCostFor(1, 5), 240);
+  assert.equal(reviveCostFor(0, 99), 120, '超過上限以 Lv.5 計');
+  assert.equal(reviveCostFor(2, 5), undefined, '每局只有 2 次復活');
 });

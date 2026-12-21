@@ -757,13 +757,21 @@ export function buildBaitCoin(rng, built, zoneIndex) {
 export class Spawner {
   constructor(rng = Math.random) {
     this.rng = rng;
+    this.powerupScale = 1; // 第十二版：天賦「幸運星」縮短道具間隔的比例（1 = 無加成；0.7 = −30%）
     this.reset();
+  }
+
+  // 第十二版：設定道具間隔倍率（由 World.setTalents 依幸運星等級換算；不影響其他生成）
+  setPowerupScale(scale) {
+    const n = Number(scale);
+    this.powerupScale = Number.isFinite(n) ? Math.max(0.2, Math.min(1.5, n)) : 1;
+    return this.powerupScale;
   }
 
   reset() {
     this.gap = 300; // 距離下一次生成還剩多少 px 的位移
     this.gapTotal = 520;
-    this.powerCooldown = POWERUP.firstDelay;
+    this.powerCooldown = POWERUP.firstDelay * this.powerupScale;
     this.chestCooldown = CHEST.firstDelay;
     this.tunnelCooldown = TUNNEL.firstDelay;
     this.baitCooldown = BAIT.firstDelay;
@@ -891,7 +899,7 @@ export class Spawner {
           r: POWERUP.radius,
           taken: false,
         });
-        this.powerCooldown = randRange(this.rng, POWERUP.respawnMin, POWERUP.respawnMax);
+        this.powerCooldown = randRange(this.rng, POWERUP.respawnMin, POWERUP.respawnMax) * this.powerupScale; // 第十二版：幸運星縮短間隔
       }
     }
 

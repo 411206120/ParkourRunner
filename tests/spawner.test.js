@@ -807,3 +807,32 @@ test('第十一版：金幣總量與地道機率調低（避免太簡單）', ()
   const perGap = freeCount / gaps;
   assert.ok(perGap < 3.2, `每個空隙平均自由金幣應明顯低於 3.2 枚（舊版約 5 枚），實際 ${perGap.toFixed(2)}`);
 });
+
+test('第十二版：幸運星——Spawner 道具間隔倍率縮短道具冷卻與首個道具距離', () => {
+  const simulate = (scale, seed) => {
+    const sp = new Spawner(mulberry32(seed));
+    sp.setPowerupScale(scale);
+    sp.reset();
+    let powerups = 0, patterns = 0, firstAt = -1, dist = 0;
+    const speed = 640;
+    for (let i = 0; i < 120 * 240; i++) {
+      const before = sp.spawnedCount;
+      const out = sp.update(1 / 120, speed, 0.6, { canSpawnPowerup: true, zone: 0, zoneLevel: 1 });
+      dist += speed / 120;
+      if (sp.spawnedCount > before) patterns++;
+      if (out.powerups.length > 0 && firstAt < 0) firstAt = dist;
+      powerups += out.powerups.length;
+    }
+    return { powerups, patterns, firstAt };
+  };
+  const base = simulate(1, 777);
+  const lucky = simulate(0.7, 777);
+  assert.ok(lucky.powerups > base.powerups + 5, `Lv.5 幸運星（×0.7）應明顯更常出現道具（${base.powerups} → ${lucky.powerups}）`);
+  assert.ok(lucky.firstAt < base.firstAt, '首個道具也因倍率更早出現');
+  assert.ok(lucky.firstAt >= POWERUP.firstDelay * 0.7 - 1, '首個道具不早於 firstDelay × 倍率');
+  // 倍率上下限
+  const sp = new Spawner(mulberry32(1));
+  assert.equal(sp.setPowerupScale(0.01), 0.2);
+  assert.equal(sp.setPowerupScale(5), 1.5);
+  assert.equal(sp.setPowerupScale('abc'), 1);
+});

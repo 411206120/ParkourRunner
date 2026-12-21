@@ -1,4 +1,4 @@
-// 本機存檔：最高分、金幣錢包（可用於商店升級、時裝與復活）、遊玩次數、靜音設定、已購買的永久升級與角色時裝。
+// 本機存檔：最高分、金幣錢包（可用於商店升級、天賦、時裝與復活）、遊玩次數、靜音設定、已購買的永久升級、角色時裝與天賦等級。
 // backend 可傳入 localStorage 或測試用的假物件；若儲存失敗會自動退回記憶體。
 export const SAVE_KEY = 'neon-runner-save-v1';
 
@@ -10,11 +10,14 @@ export const DEFAULT_SAVE = Object.freeze({
   upgrades: Object.freeze([]),
   skins: Object.freeze([]), // 第十一版：已購買的時裝 id（不含預設 default）
   skin: 'default', // 第十一版：目前穿著的時裝 id
+  talents: Object.freeze({}), // 第十二版：天賦等級表 { id: level }（只存 > 0 的等級）
 });
 
 const UPGRADE_ID_RE = /^[a-z][a-zA-Z0-9]{0,23}$/;
 const MAX_UPGRADES = 12;
 const MAX_SKINS = 24;
+const MAX_TALENT_KEYS = 16;
+const MAX_TALENT_LEVEL = 20;
 
 function toNonNegativeInt(value) {
   const n = Number(value);
@@ -48,8 +51,24 @@ function cleanSkins(value) {
   return out;
 }
 
+// 第十二版：清洗天賦等級表（只留合法 id、正整數等級，上限 20 級、最多 16 項）
+function cleanTalents(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  let count = 0;
+  for (const [id, raw] of Object.entries(value)) {
+    if (!UPGRADE_ID_RE.test(id)) continue;
+    const lv = Number(raw);
+    if (!Number.isFinite(lv) || lv <= 0) continue;
+    out[id] = Math.min(MAX_TALENT_LEVEL, Math.floor(lv));
+    count += 1;
+    if (count >= MAX_TALENT_KEYS) break;
+  }
+  return out;
+}
+
 function defaultSave() {
-  return { ...DEFAULT_SAVE, upgrades: [], skins: [] };
+  return { ...DEFAULT_SAVE, upgrades: [], skins: [], talents: {} };
 }
 
 export function sanitizeSave(raw) {
@@ -64,6 +83,7 @@ export function sanitizeSave(raw) {
     upgrades: cleanUpgrades(raw.upgrades),
     skins,
     skin,
+    talents: cleanTalents(raw.talents),
   };
 }
 
@@ -121,6 +141,7 @@ export function createStorage(backend = null) {
         upgrades: prev.upgrades,
         skins: prev.skins,
         skin: prev.skin,
+        talents: prev.talents,
       });
       return { ...next, isNewRecord };
     },
@@ -190,6 +211,28 @@ export function createStorage(backend = null) {
       }
       if (prev.skin === id) return { ok: true, state: prev };
       const next = save({ ...prev, skin: id });
+      return { ok: true, state: next };
+    },
+
+    // 第十二版：金幣商店升級天賦（逐級扣款）。已達上限（max）、金幣不足（poor）或非法 id 都不扣款。
+    buyTalent(id, cost = 0, maxLevel = 5) {
+      const prev = getState();
+      const cleanCost = toNonNegativeInt(cost);
+      const capRaw = Number(maxLevel);
+      const cap = Number.isFinite(capRaw) && capRaw >= 1 ? Math.min(MAX_TALENT_LEVEL, Math.floor(capRaw)) : 5;
+      if (typeof id !== 'string' || !UPGRADE_ID_RE.test(id)) {
+        return { ok: false, reason: 'invalid', state: prev };
+      }
+      const level = prev.talents[id] || 0;
+      if (level >= cap) return { ok: false, reason: 'max', state: prev };
+      if (cleanCost <= 0 || prev.totalCoins < cleanCost) {
+        return { ok: false, reason: 'poor', state: prev };
+      }
+      const next = save({
+        ...prev,
+        totalCoins: prev.totalCoins - cleanCost,
+        talents: { ...prev.talents, [id]: level + 1 },
+      });
       return { ok: true, state: next };
     },
 

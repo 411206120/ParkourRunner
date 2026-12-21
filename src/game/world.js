@@ -1,4 +1,4 @@
-import { BAIT, CEILING_Y, CHEST, COIN, COIN_RAIN, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, RANKS, REVIVE, SCORING, SPEED, TUNNEL, VIEW, ZONE } from '../config.js';
+import { BAIT, CEILING_Y, CHEST, COIN, COIN_RAIN, DIFFICULTY, FEVER, GRAZE, GROUND_Y, HAZARD, OBSTACLE, PLAYER, POWERUP, RANKS, REVIVE, SCORING, SPEED, TALENT, TUNNEL, VIEW, ZONE } from '../config.js';
 import { aabbOverlap, clamp, randRange } from '../core/math.js';
 import { Player } from './player.js';
 import { Spawner } from './spawner.js';
@@ -31,7 +31,21 @@ export class World {
     // 商店永久升級（由 main.js 依存檔呼叫 setUpgrades；這裡給預設值，不隨每局重置）
     this.upgrades = { startShield: false, magnetBonus: 0, feverBonus: 0 };
     this.skin = 'default'; // 第十一版：目前穿著的時裝（只影響外觀，不隨每局重置）
+    // 第十二版：天賦等級（由 main.js 依存檔呼叫 setTalents；只增加能力與容錯，不隨每局重置）
+    this.talents = { greed: 0, wealth: 0, combo: 0, fever: 0, luck: 0, haggle: 0 };
     this.setup();
+  }
+
+  // 第十二版：套用天賦（每項 0..TALENT.maxLevel）；幸運星同時調整 Spawner 的道具間隔倍率
+  setTalents(partial = {}) {
+    for (const id of TALENT.ids) {
+      const has = partial && partial[id] !== undefined;
+      const raw = Number(has ? partial[id] : this.talents[id]);
+      this.talents[id] = Math.max(0, Math.min(TALENT.maxLevel, Math.floor(Number.isFinite(raw) ? raw : 0)));
+    }
+    const scale = Math.max(0.2, 1 - TALENT.luckPerLevel * this.talents.luck);
+    this.spawner.setPowerupScale(scale);
+    return this.talents;
   }
 
   // 套用商店升級：開局護盾、磁鐵 +3 秒、金幣狂熱 +2 秒
@@ -129,7 +143,9 @@ export class World {
   }
 
   get score() {
-    return this.meters + this.coinCount * SCORING.coinValue + this.bonusScore;
+    // 第十二版：天賦「點石成金」讓每枚金幣額外 +2 分／級（Lv.5 時每枚 20 分）
+    const coinValue = SCORING.coinValue + TALENT.wealthPerLevel * this.talents.wealth;
+    return this.meters + this.coinCount * coinValue + this.bonusScore;
   }
 
   get speedKmh() {
@@ -472,20 +488,26 @@ export class World {
       }
     }
 
-    // 5) 磁鐵或衝刺暴走：把半徑內的金幣吸向玩家
+    // 5) 磁鐵、衝刺暴走或天賦「聚寶磁場」：把半徑內的金幣吸向玩家
+    //    - 磁鐵（半徑 300px）與衝刺暴走（170px）維持原本的快速拉力；
+    //    - 聚寶磁場（36px × 天賦等級，最多 180px）以較慢的 520 px/s 被動吸引。
+    const greedRadius = TALENT.greedRadiusPerLevel * this.talents.greed;
     const magnetRadius = this.player.magnet > 0 ? POWERUP.magnet.radius : 0;
     const dashRadius = this.player.dash > 0 ? POWERUP.dash.coinRadius : 0;
-    const pullRadius = Math.max(magnetRadius, dashRadius);
+    const strongRadius = Math.max(magnetRadius, dashRadius);
+    const pullRadius = Math.max(strongRadius, greedRadius);
     if (this.player.alive && pullRadius > 0) {
       const cx = pb.x + pb.w / 2;
       const cy = pb.y + pb.h / 2;
-      const pull = (this.player.magnet > 0 ? POWERUP.magnet.pull : POWERUP.dash.coinPull) * dt;
+      const strongPull = (this.player.magnet > 0 ? POWERUP.magnet.pull : POWERUP.dash.coinPull) * dt;
+      const greedPull = TALENT.greedPull * dt;
       for (const c of this.coins) {
         if (c.taken) continue;
         const ddx = cx - c.x;
         const ddy = cy - c.y;
         const dist = Math.hypot(ddx, ddy);
         if (dist <= pullRadius && dist > 0.0001) {
+          const pull = dist <= strongRadius ? strongPull : greedPull;
           const step = Math.min(dist, pull);
           c.x += (ddx / dist) * step;
           c.y += (ddy / dist) * step;
@@ -544,7 +566,7 @@ export class World {
           * (this.fever > 0 ? FEVER.multiplier : 1);
         this.coinCount += gain;
         this.combo += gain;
-        this.comboTimer = SCORING.comboWindow;
+        this.comboTimer = SCORING.comboWindow + TALENT.comboPerLevel * this.talents.combo; // 第十二版：天賦「連擊大師」延長連擊維持
         this.maxCombo = Math.max(this.maxCombo, this.combo);
         const coinEvent = { type: 'coin', x: c.x, y: c.y, combo: this.combo, gain };
         if (this.player.double > 0) coinEvent.doubled = true;
@@ -558,7 +580,7 @@ export class World {
         }
         // 連擊數跨過 20 的倍數 → 觸發金幣狂熱 FEVER（每跨過一次就重新計時 6 秒）
         if (this.combo >= this.nextFeverAt) {
-          this.fever = FEVER.duration + this.upgrades.feverBonus; // 商店升級「狂熱延長」+2 秒
+          this.fever = FEVER.duration + this.upgrades.feverBonus + TALENT.feverPerLevel * this.talents.fever; // 商店升級「狂熱延長」+2 秒＋天賦「狂熱續航」+0.5 秒／級
           this.fevers += 1;
           this.nextFeverAt = this.combo + FEVER.threshold;
           events.push({ type: 'fever', combo: this.combo });

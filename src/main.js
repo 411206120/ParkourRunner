@@ -72,6 +72,8 @@ const touchFlat = $('touch-flat');
 const screenShop = $('screen-shop');
 const btnShop = $('btn-shop');
 const btnShopClose = $('btn-shop-close');
+const shopScroll = $('shop-scroll');
+const shopScrollHint = $('shop-scroll-hint');
 const shopCoins = $('shop-coins');
 const shopList = $('shop-list');
 const skinList = $('skin-list');
@@ -240,6 +242,14 @@ function applyUpgrades() {
 // 第十二版：商店分頁（talents＝天賦／upgrades＝永久升級／skins＝角色時裝）
 let shopTab = 'talents';
 
+// 金幣商店內容區是否還有內容被藏住？只有真的需要上下滑動時才顯示提示。
+function updateShopScrollHint() {
+  if (!shopScroll || !shopScrollHint) return;
+  const scrollable = shopScroll.scrollHeight > shopScroll.clientHeight + 1;
+  shopScrollHint.classList.toggle('hidden', !scrollable);
+  shopScrollHint.setAttribute('aria-hidden', scrollable ? 'false' : 'true');
+}
+
 function setShopTab(tab) {
   if (!['talents', 'upgrades', 'skins'].includes(tab)) return;
   shopTab = tab;
@@ -251,6 +261,7 @@ function setShopTab(tab) {
   for (const el of [shopList, talentList, skinList]) {
     if (el) el.classList.toggle('hidden', el.dataset.panel !== tab);
   }
+  updateShopScrollHint();
 }
 
 function renderShop(message = '') {
@@ -401,6 +412,7 @@ function renderShop(message = '') {
 
   setShopTab(shopTab);
   shopMsg.textContent = message;
+  updateShopScrollHint();
 }
 
 // 第十二版：用金幣升級天賦（逐級變貴；已滿級、金幣不足或非法 id 都不扣款）
@@ -465,6 +477,9 @@ function openShop() {
   audio.play('ui');
   renderShop();
   setScreen('shop');
+  if (shopScroll) shopScroll.scrollTop = 0;
+  updateShopScrollHint();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(updateShopScrollHint);
 }
 
 function closeShop() {
@@ -664,8 +679,10 @@ for (const tabBtn of document.querySelectorAll('#shop-tabs .shop-tab')) {
   on(tabBtn, 'click', () => {
     audio.unlock();
     audio.play('ui');
+    if (shopScroll) shopScroll.scrollTop = 0;
     setShopTab(tabBtn.dataset.tab);
     shopMsg.textContent = '';
+    updateShopScrollHint();
   });
 }
 on(btnRevive, 'click', reviveRun);
@@ -754,6 +771,12 @@ window.addEventListener('keydown', (e) => {
 // 切到其他分頁時自動暫停
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && world.mode === MODE.PLAYING) pauseGame();
+});
+
+// 螢幕尺寸／方向改變時，重新判斷商店是否需要顯示「上下滑動」提示
+window.addEventListener('resize', updateShopScrollHint);
+window.addEventListener('orientationchange', () => {
+  setTimeout(updateShopScrollHint, 160);
 });
 
 // ---------- 主迴圈 ----------

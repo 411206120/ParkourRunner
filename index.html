@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#07051a">
   <meta name="description" content="霓虹跑酷 NEON RUNNER：以 HTML5 Canvas 製作的霓虹風格無限跑酷遊戲。六區景色（含只能走天花板的熔岩火山、只能待地面的雷電雲海），按 ↑ 上天花板倒立、↓ 落地壓扁、Space 跳躍；小心紅金色的誘惑金幣、搶接金幣雨與寶箱，稀有地道直通滿滿金幣的寶藏地道；金幣商店可以培育六種天賦、購買永久升級、兌換角色時裝並用來復活，挑戰最高分！">
   <title>霓虹跑酷 NEON RUNNER</title>
@@ -108,20 +108,26 @@
       <!-- 金幣商店 -->
       <section id="screen-shop" class="overlay hidden">
         <div class="panel panel-shop">
-          <p class="eyebrow">COIN SHOP</p>
-          <h2 class="panel-title">金幣商店</h2>
-          <p class="panel-desc">用金幣培育<b>天賦</b>、購買永久升級，或兌換<b>角色時裝</b>（只改外觀、不影響能力）；金幣也能在 GAME OVER 時用來復活。<br>持有金幣：<strong id="shop-coins" class="shop-coins">0</strong></p>
-          <div id="shop-tabs" class="shop-tabs" role="tablist" aria-label="金幣商店分類">
-            <button type="button" class="shop-tab is-active" data-tab="talents" role="tab">天賦</button>
-            <button type="button" class="shop-tab" data-tab="upgrades" role="tab">永久升級</button>
-            <button type="button" class="shop-tab" data-tab="skins" role="tab">角色時裝</button>
+          <!-- 可上下滑動的商店內容；底部「返回主選單」固定在 scroll 區之外，永遠留在螢幕上 -->
+          <div id="shop-scroll" class="shop-scroll" aria-label="金幣商店內容，可上下滑動">
+            <p class="eyebrow">COIN SHOP</p>
+            <h2 class="panel-title">金幣商店</h2>
+            <p class="panel-desc">用金幣培育<b>天賦</b>、購買永久升級，或兌換<b>角色時裝</b>（只改外觀、不影響能力）；金幣也能在 GAME OVER 時用來復活。<br>持有金幣：<strong id="shop-coins" class="shop-coins">0</strong></p>
+            <div id="shop-tabs" class="shop-tabs" role="tablist" aria-label="金幣商店分類">
+              <button type="button" class="shop-tab is-active" data-tab="talents" role="tab">天賦</button>
+              <button type="button" class="shop-tab" data-tab="upgrades" role="tab">永久升級</button>
+              <button type="button" class="shop-tab" data-tab="skins" role="tab">角色時裝</button>
+            </div>
+            <div id="talent-list" class="talent-list" data-panel="talents"></div>
+            <div id="shop-list" class="shop-list" data-panel="upgrades"></div>
+            <div id="skin-list" class="shop-list skin-list" data-panel="skins"></div>
           </div>
-          <div id="talent-list" class="talent-list" data-panel="talents"></div>
-          <div id="shop-list" class="shop-list" data-panel="upgrades"></div>
-          <div id="skin-list" class="shop-list skin-list" data-panel="skins"></div>
-          <p id="shop-msg" class="shop-msg" role="status"></p>
-          <div class="panel-actions">
-            <button id="btn-shop-close" class="btn btn-primary" type="button">返回主選單</button>
+          <div class="shop-footer">
+            <p id="shop-scroll-hint" class="shop-scroll-hint hidden" aria-hidden="true">↕ 上下滑動查看全部</p>
+            <p id="shop-msg" class="shop-msg" role="status"></p>
+            <div class="panel-actions">
+              <button id="btn-shop-close" class="btn btn-primary" type="button">← 返回主選單</button>
+            </div>
           </div>
         </div>
       </section>
